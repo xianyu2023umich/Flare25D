@@ -1,0 +1,10 @@
+grid 92 x 16, 50 cells, dt = 4.27e-04 s
+step 200/1756  t = 0.085 s  max E 3.915e-09  [176 s]
+step 400/1756  t = 0.171 s  max E 1.051e-09  [343 s]
+step 600/1756  t = 0.256 s  max E 1.050e-09  [505 s]
+step 800/1756  t = 0.342 s  max E 1.060e-09  [659 s]
+step 1000/1756  t = 0.427 s  max E 1.072e-09  [807 s]
+step 1200/1756  t = 0.512 s  max E 1.083e-09  [962 s]
+step 1400/1756  t = 0.598 s  max E 1.092e-09  [1116 s]
+step 1600/1756  t = 0.683 s  max E 1.331e-09  [1290 s]
+saved out/beam_swing.npz

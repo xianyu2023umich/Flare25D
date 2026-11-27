@@ -1,0 +1,3 @@
+t=0.250s  steps=394  energy err=-3.37e-16  mass err=2.02e-16  max|ne-ni|/n0 (run)=1.14e-15  dln s_i in [2.84e-14, 1.92e-06]  exch res=1.2e-15 flips=22 rk-defect/Et=6.7e-09  max|u|=5.90e+05 cm/s  (25s)
+t=0.500s  steps=787  energy err=-1.01e-15  mass err=-2.02e-16  max|ne-ni|/n0 (run)=1.34e-15  dln s_i in [-1.42e-14, 2.23e-06]  exch res=1.2e-15 flips=22 rk-defect/Et=6.7e-09  max|u|=8.02e+05 cm/s  (51s)
+t=1.000s  steps=1574  energy err=-1.68e-16  mass err=0.00e+00  max|ne-ni|/n0 (run)=1.53e-15  dln s_i in [-9.24e-13, 2.55e-06]  exch res=1.2e-15 flips=22 rk-defect/Et=6.7e-09  max|u|=1.02e+06 cm/s  (101s)

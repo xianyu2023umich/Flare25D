@@ -1,0 +1,3 @@
+t=4.000  steps=363  E err=0.0e+00  plateau cells=19  r=2.7156 (RH 2.7092)  Te/Ti=0.8220  W_eff=0.3405  (62s)
+collision max |dW|/W over run = 1.86e-13
+FINAL ns=200 dlnp=0.1 stream=0 lnL=20 ei=1: Mach 2.509  Te/Ti=0.8220  W_eff=0.3405  r=2.7156 (RH 2.7092)  Ppar/Pperp=1.0000

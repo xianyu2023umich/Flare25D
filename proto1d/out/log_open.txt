@@ -1,0 +1,27 @@
+t=0.050s  max|E|=5.391e-09  energy-budget residual / W0 = 1.57e-13   (12s)
+t=0.100s  max|E|=4.601e-09  energy-budget residual / W0 = 1.27e-13   (23s)
+t=0.150s  max|E|=4.062e-09  energy-budget residual / W0 = 2.31e-13   (35s)
+t=0.200s  max|E|=3.977e-09  energy-budget residual / W0 = 2.38e-13   (47s)
+t=0.250s  max|E|=3.919e-09  energy-budget residual / W0 = 3.33e-13   (59s)
+t=0.300s  max|E|=3.864e-09  energy-budget residual / W0 = 4.16e-13   (72s)
+t=0.350s  max|E|=3.812e-09  energy-budget residual / W0 = 3.76e-13   (84s)
+t=0.399s  max|E|=3.761e-09  energy-budget residual / W0 = 4.12e-13   (96s)
+t=0.449s  max|E|=3.712e-09  energy-budget residual / W0 = 3.99e-13   (107s)
+t=0.499s  max|E|=3.664e-09  energy-budget residual / W0 = 4.14e-13   (120s)
+
+current-constraint residual (max |Gamma_e| / Fb over run) = 9.75e-15
+electron energy-budget closure: 4.14e-13 of W0   (E-work total = -7.80e-04 of W0)
+density drift max |n_e - n0|/n0: final 3.78e-04, max over run 1.81e-03
+s (Mm)   Gamma_beam   Gamma_return   E∥ (statV/cm)   e*Gb/sigma    T (keV)   <E_beam> (keV)
+   0.1   3.000e+17   -3.000e+17      3.585e-09    4.189e-09   0.2174   30.15
+   1.1   3.000e+17   -3.000e+17      3.600e-09    4.189e-09   0.2172   29.94
+   2.0   3.000e+17   -3.000e+17      3.610e-09    4.189e-09   0.2169   29.72
+   3.0   3.000e+17   -3.000e+17      3.619e-09    4.189e-09   0.2166   29.51
+   4.0   3.000e+17   -3.000e+17      3.627e-09    4.189e-09   0.2162   29.28
+   5.0   3.000e+17   -3.000e+17      3.636e-09    4.189e-09   0.2159   29.06
+   6.0   3.000e+17   -3.000e+17      3.645e-09    4.189e-09   0.2155   28.84
+   7.0   3.000e+17   -3.000e+17      3.654e-09    4.189e-09   0.2152   28.61
+   8.1   3.000e+17   -3.000e+17      3.662e-09    4.188e-09   0.2149   28.38
+   9.1   2.999e+17   -2.999e+17      3.663e-09    4.188e-09   0.2146   28.15
+energy an electron loses to E∥ over the loop: 1.09 keV  (sign: + means decelerated)
+saved out/test3_return_current_open.png

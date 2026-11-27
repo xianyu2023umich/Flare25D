@@ -1,0 +1,8 @@
+# Regenerable binary outputs (rerun the tests to recreate them)
+*.npz
+*.npy
+
+# Python / OS clutter
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,6 @@
+t=0.050s  steps=79  energy err=0.00e+00  mass err=4.05e-16  max|ne-ni|/n0 (run)=5.72e-16  dln s_i in [-7.11e-15, 1.26e-06]  exch res=7.3e-16 flips=22 rk-defect/Et=6.7e-09  max|u|=2.34e+05 cm/s  (2s)
+t=0.100s  steps=157  energy err=0.00e+00  mass err=0.00e+00  max|ne-ni|/n0 (run)=7.63e-16  dln s_i in [-1.42e-14, 1.68e-06]  exch res=9.2e-16 flips=22 rk-defect/Et=6.7e-09  max|u|=3.76e+05 cm/s  (5s)
+t=0.250s  steps=394  energy err=-5.05e-16  mass err=4.05e-16  max|ne-ni|/n0 (run)=7.63e-16  dln s_i in [0.00e+00, 2.29e-06]  exch res=1.1e-15 flips=22 rk-defect/Et=6.7e-09  max|u|=6.59e+05 cm/s  (11s)
+t=0.500s  steps=787  energy err=-2.36e-15  mass err=6.07e-16  max|ne-ni|/n0 (run)=7.63e-16  dln s_i in [-7.11e-15, 2.66e-06]  exch res=1.1e-15 flips=22 rk-defect/Et=6.7e-09  max|u|=9.29e+05 cm/s  (23s)
+t=1.000s  steps=1574  energy err=-3.37e-15  mass err=4.05e-16  max|ne-ni|/n0 (run)=1.14e-15  dln s_i in [-3.27e-13, 3.30e-06]  exch res=1.2e-15 flips=22 rk-defect/Et=6.7e-09  max|u|=1.20e+06 cm/s  (46s)
+saved out/test5_coupled_paired2_o2_n100_x16.png

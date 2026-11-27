@@ -1,0 +1,527 @@
+"""
+Collision operator for tier-2 electrons on the (p, xi) grid.
+
+Two pieces, applied implicitly (backward Euler), operator-split:
+
+1. Energy relaxation (drag + energy diffusion), a p-flux in every xi column:
+     J = -D(p) [ df/dp + (v/T) dE/dp-weighted f ]   with equilibrium f ~ exp(-eps/T)  (Juttner)
+   Discretised with Scharfetter-Gummel exponential fitting:
+     Phi_{k+1/2} = (p^2 D / dp)_{k+1/2} [ B(x) F_k / Vp_k - B(-x) F_{k+1} / Vp_{k+1} ],
+     x = (eps_{k+1} - eps_k) / T,   B(x) = x / (e^x - 1)
+   * the discrete Maxwellian  F_k ~ Vp_k exp(-eps_k / T)  is an EXACT equilibrium
+   * large x (tail) reduces to upwind drag; no overflow
+   * zero-flux end faces -> number exactly conserved; M-matrix -> positivity
+   * T is chosen by a scalar root-find so that the discrete energy sum_k eps_k F_k is
+     EXACTLY unchanged by the step (self-consistent e-e relaxation)
+
+2. Pitch-angle scattering, a xi-flux in every p row:
+     Phi_{j+1/2} = (nu_D/2) (1 - xi_{j+1/2}^2) / dxi_c [ F_j/dxi_j - F_{j+1}/dxi_{j+1} ]
+   * isotropic content (F ~ dxi) is an exact equilibrium
+   * energy-neutral exactly (eps depends only on k); number exactly conserved
+
+3. Electron-ion energy exchange (ei_step_b), a p-flux like 1. but against a Maxwellian proton
+   background at the END-OF-STEP ion temperature T* (backward Euler in both species):
+     J = -D_ei(p) [ df/dp + (dE/dp) f / T* ],   D_ei = (m_e/m_p) nu_D^ei(v) m_e T*   (v >> v_ti),
+     nu_D^ei = 4 pi n_i e^4 lnL / (p^2 v)   (Lorentz deflection rate on Z = 1 ions)
+   For Maxwellian electrons this gives exactly Braginskii's  Q_ei = 3 (m_e/m_p) n (T_e - T_i)/tau_e.
+   Same Scharfetter-Gummel discretisation, so the discrete Maxwellian at T* is an exact equilibrium.
+   T* is root-found so that T* = T_i after the step (ions lose exactly what electrons gain):
+   unconditionally stable, no overshoot, T_i > 0, and the stiff limit lands on the common T.
+   The energy given to the ions is not booked separately: eps_i comes from subtraction.
+   USE energy_ei_step_b / step_ei_b (e-e and e-i fluxes in ONE implicit solve, temperatures T_ee and
+   T* from nested exact roots). ei_step_b alone (split after e-e) is kept only for comparison: it
+   loses 10-30% of the exchange because the rate is set by slow electrons, where it is stiff (Test 12).
+
+4. Physical pitch-angle (deflection) rate, used whenever ions are present (step_ei_b):
+     nu_D = nu_D^ee + nu_D^ei,  A = 4 pi n e^4 lnL,
+     nu_D^ei = A n_i/(p^2 v)                              (Lorentz, Z = 1 protons, at rest)
+     nu_D^ee = A n_e/(p^2 v) [erf(x) - G(x)],  x = v/v_Te  (Chandrasekhar, Maxwellian field electrons)
+5. Physical e-e energy relaxation (rates='physical', the default since Test 14):
+     D_pp = A n_e G(x)/v  (Maxwellian field electrons at the moment T), times a stopping-power factor
+     kappa (phased in by 1 - B(d_eps/T)) so the discrete tail drag gives exactly dE/dt = -A n/(m v);
+     slowing-down within 1% of Spitzer for E >= 3T at dlnp = 0.025-0.1.
+   rates='model' restores the model rate below, with which Tests 1-11 were run. As a rate it was poor:
+   0.1-0.6x nu_D^ee at thermal speeds, 1.9x too large at 300 keV (v^3 instead of p^2 v), and its
+   slowing-down was 0.73-0.85x Spitzer below 100 keV.
+
+6. Momentum restoring (momentum=True, default since Test 20): e-e collisions conserve the electrons'
+   total momentum, but the two steps above relax each speed shell / pitch column toward a Maxwellian
+   AT REST, which drags the whole electron fluid like an extra ion population (sigma = 0.5 Spitzer).
+   After each step, the e-e share of the momentum change is given back with the shape
+       h_kj = w(v_k) v_k N_k <xi>_j dxi_j      (N_k: electrons in speed shell k; w: nu_D^ee or nu_s^ee)
+   (the standard model field-particle term ~ nu v_par f_M). h is odd in xi, so it carries no number
+   and no energy: exact momentum by one linear scalar per cell, number and energy stay exact.
+   The pitch step restores only the e-e share nu_D^ee/nu_D of each speed row's loss (e-i collisions
+   really do remove momentum). Momentum of bin (k, j): p(eps_k) <xi>_j.
+
+Collision frequency (model, Coulomb-like):  nu(v) = nu0 * vT^3 / (v^3 + vT^3),
+nu0 = 2.91e-6 n lnL T_eV^(-3/2)  (NRL electron rate), vT = sqrt(2T/m).
+"""
+import numpy as np
+from scipy.optimize import brentq
+from scipy.special import erf
+from grid import MEC2_KEV, C, gamma, vel, eps_kev, ME, QE, KEV, phat_of_kev
+
+MP = 1.67262192e-24       # proton mass, g (ions: protons, Z = 1)
+
+
+def thomas(lo, di, up, rhs):
+    """Batched tridiagonal solve along the last axis. lo[...,0] and up[...,-1] are ignored."""
+    n = di.shape[-1]
+    cp = np.empty_like(rhs)
+    dp = np.empty_like(rhs)
+    lo, di, up = np.broadcast_to(lo, rhs.shape), np.broadcast_to(di, rhs.shape), np.broadcast_to(up, rhs.shape)
+    cp[..., 0] = up[..., 0] / di[..., 0]
+    dp[..., 0] = rhs[..., 0] / di[..., 0]
+    for i in range(1, n):
+        m = di[..., i] - lo[..., i] * cp[..., i - 1]
+        cp[..., i] = up[..., i] / m
+        dp[..., i] = (rhs[..., i] - lo[..., i] * dp[..., i - 1]) / m
+    x = np.empty_like(rhs)
+    x[..., -1] = dp[..., -1]
+    for i in range(n - 2, -1, -1):
+        x[..., i] = dp[..., i] - cp[..., i] * x[..., i + 1]
+    return x
+
+
+def bern(x):
+    """B(x) = x/(e^x - 1), stable; B(0)=1."""
+    x = np.asarray(x, dtype=float)
+    out = np.ones_like(x)
+    small = np.abs(x) < 1e-8
+    xs = x[~small]
+    with np.errstate(over='ignore'):
+        out[~small] = xs / np.expm1(xs)
+    out[small] = 1.0 - 0.5 * x[small]
+    return out
+
+
+def chandra(x):
+    """erf(x) and the Chandrasekhar function G(x) = [erf x - x erf'(x)]/(2x^2), stable at small x."""
+    xs = np.maximum(x, 1e-300)
+    ef = erf(xs)
+    with np.errstate(over='ignore', invalid='ignore'):
+        G = np.where(x > 1e-3, (ef - 2.0 * xs / np.sqrt(np.pi) * np.exp(-xs * xs)) / (2.0 * xs * xs),
+                     2.0 * xs / (3.0 * np.sqrt(np.pi)))
+    return ef, G
+
+
+class Collisions:
+    def __init__(self, g, lnL=20.0, rates='physical', momentum=True, mshape='nus'):
+        self.rates = rates
+        self.momentum = momentum                 # restore the e-e momentum change (item 6)
+        self.mshape = mshape                     # restoring-shape weight: 'nus' (nu_s^ee, default: sigma 0.90-0.92 Spitzer) or 'nuD' (nu_D^ee: 0.80)
+        self.pk = phat_of_kev(g.eps)             # momentum of each energy label (phat)                       # 'physical' (default) or 'model' (Tests 1-11 as run)
+        self.g = g
+        self.lnL = lnL
+        self.pf = g.pe[1:-1]                     # interior p faces
+        self.dpc = np.diff(g.pc)                 # centre-to-centre spacing
+        self.de = np.diff(g.eps)                 # label differences (keV)
+        self.vf = vel(self.pf)
+        self.gf = gamma(self.pf)
+        xf = g.xe[1:-1]
+        self.xfac = (1.0 - xf**2) / np.diff(g.xc)  # (1 - xi^2)/dxi_c at interior xi faces
+        # Stopping-power consistency (physical rates): in the tail (x = d_eps/T >> 1) the SG flux is
+        # upwind drag and a particle in cell k+1 loses d_eps at rate coef/V_{k+1} * d_eps/T, where
+        # coef = p_f^2 D_f / dp_c. Physical: D(p) v^2 / T at the cell's own p. Their ratio is a pure
+        # geometry factor once D's v-dependence in the tail (D ~ T/(m v^3), i.e. G -> T/(m v^2)) is used:
+        #   kappa_f = D_tail(v_{k+1}) v_{k+1}^2 dp_c V_{k+1} / (p_f^2 D_tail(v_f) d_eps^2),  D_tail ~ 1/v^3.
+        # It only rescales the face coefficient: equilibrium, number and energy stay exact. It removes a
+        # first-order (~1.1 dlnp) deficit of the beam energy-loss rate at > 30 keV.
+        vc1 = g.v[1:]
+        self.kappa = (self.vf**3 / vc1**3) * (MEC2_KEV * vc1 / C)**2 * self.dpc * g.Vp[1:] / (self.pf**2 * self.de**2)
+
+    def nu(self, n, T_kev, v):
+        T_ev = 1e3 * T_kev
+        nu0 = 2.91e-6 * n * self.lnL * T_ev**-1.5
+        vT = np.sqrt(2.0 * T_kev / MEC2_KEV) * C
+        return nu0 * vT**3 / (v**3 + vT**3)
+
+    def D_ee(self, n, Tf, T, vf, gf):
+        """e-e energy-diffusion coefficient at p faces, phat^2/s, for operator temperature T.
+        physical: D_pp = A n_e G(x)/v (Maxwellian field electrons at Tf, x = v/v_Tf, A = 4 pi e^4 lnL);
+                  gives the drag dp/dt = -D_pp v/T -> -A n/(m v^2) for fast electrons (cold-target loss).
+        model   : nu(v) gamma T / (m c^2) with the model nu (Tests 1-11 as originally run)."""
+        if self.rates == 'model':
+            return self.nu(n, Tf, vf) * gf * T / MEC2_KEV
+        # stopping-power correction kappa, phased in where the SG flux is upwind drag (x = d_eps/T >> 1)
+        Ta = np.asarray(T, float)
+        xl = self.de / Ta if Ta.ndim == 0 else self.de[None, :] / Ta
+        w = 1.0 - bern(xl)
+        # In the tail the drag rate is coef * x (x = the resting-state gap between bins). kappa was
+        # calibrated for x = d_eps/T; with the bin-count Maxwellian the gap is g.xgap(T), so rescale
+        # by (d_eps/T)/xgap to keep the physical stopping power (r = 1 for the label Maxwellian).
+        xg = self.g.xgap(Ta) if Ta.ndim == 0 else self.g.xgap(Ta.reshape(-1)).reshape(xl.shape)
+        r = xl / xg
+        return self._Dpp(n, Tf, vf) * (1.0 + (self.kappa * r - 1.0) * w)
+
+    def _Dpp(self, n, Tf, v):
+        _, G = chandra(v / np.sqrt(2.0 * Tf * KEV / ME))
+        return 4.0 * np.pi * QE**4 * self.lnL * n * G / (v * (ME * C)**2)
+
+    def nuD_e(self, n, Tf, ph, v, ni=0.0):
+        """Deflection rate used for xi-scattering: physical (ee [+ ei]) or the model."""
+        if self.rates == 'model' and np.all(np.asarray(ni) == 0):
+            return self.nu(n, Tf, v)
+        return self.nuD_phys(n, Tf, ni, ph, v)
+
+    # ---------- energy relaxation in one spatial cell: F[k, j] ----------
+    def _energy_solve(self, F, n, T, Tnu, dt):
+        g = self.g
+        D = self.D_ee(n, Tnu, T, self.vf, self.gf)             # phat^2 / s
+        coef = self.pf**2 * D / self.dpc
+        x = self.g.xgap(T)                                     # resting state: the grid's Maxwellian
+        A = coef * bern(x) / g.Vp[:-1]                         # out of k   (k -> k+1)
+        Bm = coef * bern(-x) / g.Vp[1:]                        # out of k+1 (k+1 -> k)
+        K = g.nk
+        lo = np.zeros(K); di = np.ones(K); up = np.zeros(K)
+        di[:-1] += dt * A
+        di[1:] += dt * Bm
+        lo[1:] = -dt * A
+        up[:-1] = -dt * Bm
+        # solve along k for every xi column: put k last
+        Fs = thomas(lo, di, up, F.T).T
+        # re-apply as an explicit flux divergence with the implicit state -> exact telescoping
+        Phi = A[:, None] * Fs[:-1] - Bm[:, None] * Fs[1:]       # flux k -> k+1, (K-1, J)
+        Fn = F.copy()
+        Fn[:-1] -= dt * Phi
+        Fn[1:] += dt * Phi
+        return Fn
+
+    def energy_step(self, F, dt):
+        g = self.g
+        n = F.sum()
+        W0 = np.dot(g.eps, F.sum(axis=1))
+        Tguess = max(2.0 / 3.0 * W0 / n, 1e-6)
+        Tnu = Tguess                                          # frequency evaluated at current T
+
+        def resid(T):
+            Fn = self._energy_solve(F, n, T, Tnu, dt)
+            return (np.dot(g.eps, Fn.sum(axis=1)) - W0) / W0
+
+        a, b = 0.5 * Tguess, 2.0 * Tguess
+        while resid(a) > 0: a *= 0.5
+        while resid(b) < 0: b *= 2.0
+        T = brentq(resid, a, b, xtol=1e-16 * Tguess, rtol=1e-15, maxiter=200)
+        return self._energy_solve(F, n, T, Tnu, dt), T
+
+    # ---------- pitch-angle scattering in one spatial cell ----------
+    def pitch_step(self, F, dt, Tnu):
+        g = self.g
+        n = F.sum()
+        nuD = self.nuD_e(n, Tnu, g.pc, g.v)                    # per p row
+        c = 0.5 * nuD[:, None] * self.xfac[None, :]           # (k, interior xi faces)
+        a = c / g.dxi[None, :-1]                              # out of j
+        b = c / g.dxi[None, 1:]                               # out of j+1
+        J = g.nxi
+        lo = np.zeros((g.nk, J)); di = np.ones((g.nk, J)); up = np.zeros((g.nk, J))
+        di[:, :-1] += dt * a
+        di[:, 1:] += dt * b
+        lo[:, 1:] = -dt * a
+        up[:, :-1] = -dt * b
+        Fs = thomas(lo, di, up, F)
+        Phi = a * Fs[:, :-1] - b * Fs[:, 1:]                    # flux j -> j+1, (K, J-1)
+        Fn = F.copy()
+        Fn[:, :-1] -= dt * Phi
+        Fn[:, 1:] += dt * Phi
+        return Fn
+
+    def step(self, F, dt):
+        """One collision step for one spatial cell F[k, j]. Returns new F and operator T."""
+        F1, T = self.energy_step(F, dt)
+        F2 = self.pitch_step(F1, dt, T)
+        return F2, T
+
+    # ================= batched over spatial cells: F[i, k, j] =================
+    def _energy_solve_b(self, F, n, T, Tnu, dt):
+        g = self.g
+        D = self.D_ee(n[:, None], Tnu[:, None], T[:, None], self.vf[None, :], self.gf[None, :])  # (ns, K-1)
+        coef = self.pf[None, :]**2 * D / self.dpc[None, :]
+        x = self.g.xgap(T)                               # resting state: the grid's Maxwellian
+        A = coef * bern(x) / g.Vp[None, :-1]
+        Bm = coef * bern(-x) / g.Vp[None, 1:]
+        ns, K = F.shape[0], g.nk
+        lo = np.zeros((ns, K)); di = np.ones((ns, K)); up = np.zeros((ns, K))
+        di[:, :-1] += dt * A
+        di[:, 1:] += dt * Bm
+        lo[:, 1:] = -dt * A
+        up[:, :-1] = -dt * Bm
+        Fs = thomas(lo[:, None, :], di[:, None, :], up[:, None, :], np.swapaxes(F, 1, 2))
+        Fs = np.swapaxes(Fs, 1, 2)                                              # (ns, K, J)
+        Phi = A[:, :, None] * Fs[:, :-1] - Bm[:, :, None] * Fs[:, 1:]
+        Fn = F.copy()
+        Fn[:, :-1] -= dt * Phi
+        Fn[:, 1:] += dt * Phi
+        return Fn
+
+    def energy_step_b(self, F, dt, tol=1e-15, maxit=60):
+        """Batched energy relaxation; per-cell operator T found by a vectorised secant
+        iteration so that each cell's discrete energy is unchanged."""
+        g = self.g
+        n = F.sum(axis=(1, 2))
+        W0 = np.einsum('ikj,k->i', F, g.eps)
+        Tg = np.maximum(2.0 / 3.0 * W0 / n, 1e-6)
+        Tnu = Tg.copy()
+
+        def resid(T):
+            Fn = self._energy_solve_b(F, n, T, Tnu, dt)
+            return (np.einsum('ikj,k->i', Fn, g.eps) - W0) / W0, Fn
+
+        # The relaxed energy increases monotonically with the operator temperature: bracket the
+        # root per cell, narrow it with Illinois (safeguarded false position), then return the
+        # CONVEX COMBINATION of the two bracket solutions that has exactly the initial energy.
+        # Energy is linear in F, so this is exact to round-off even where the stiff solve's own
+        # round-off (~eps * nu dt) makes the residual noisy; number and positivity are kept.
+        Ta, Tb = Tg * 0.9, Tg * 1.1
+        ra, Fa = resid(Ta); rb, Fb = resid(Tb)
+        for _ in range(60):                                         # expand until bracketed
+            lo_bad, hi_bad = ra > 0, rb < 0
+            if not (lo_bad.any() or hi_bad.any()):
+                break
+            Ta = np.where(lo_bad, Ta * 0.5, Ta); Tb = np.where(hi_bad, Tb * 2.0, Tb)
+            ra2, Fa2 = resid(Ta); rb2, Fb2 = resid(Tb)
+            ra = np.where(lo_bad, ra2, ra); rb = np.where(hi_bad, rb2, rb)
+            Fa = np.where(lo_bad[:, None, None], Fa2, Fa); Fb = np.where(hi_bad[:, None, None], Fb2, Fb)
+        wa, wb = ra.copy(), rb.copy()                               # Illinois-weighted residuals
+        side = np.zeros_like(Tg)
+        for _ in range(maxit):
+            if np.max(np.minimum(-ra, rb)) < tol or np.max(Tb - Ta) < 1e-14 * np.max(Tb):
+                break
+            Tn = (Ta * wb - Tb * wa) / np.where(wb != wa, wb - wa, 1.0)
+            Tn = np.where((Tn <= Ta) | (Tn >= Tb), 0.5 * (Ta + Tb), Tn)
+            rn, Fnn = resid(Tn)
+            up = rn > 0
+            wa = np.where(up & (side == -1), 0.5 * wa, wa)
+            wb = np.where(~up & (side == 1), 0.5 * wb, wb)
+            Tb = np.where(up, Tn, Tb); rb = np.where(up, rn, rb); wb = np.where(up, rn, wb)
+            Ta = np.where(~up, Tn, Ta); ra = np.where(~up, rn, ra); wa = np.where(~up, rn, wa)
+            Fb = np.where(up[:, None, None], Fnn, Fb); Fa = np.where(~up[:, None, None], Fnn, Fa)
+            side = np.where(up, -1, 1)
+        # exact energy by convex combination of the bracket solutions (true residuals ra <= 0 <= rb)
+        lam = np.where(rb > ra, -ra / np.where(rb > ra, rb - ra, 1.0), 0.0)
+        lam = np.clip(lam, 0.0, 1.0)
+        Fn = (1 - lam)[:, None, None] * Fa + lam[:, None, None] * Fb
+        T1 = (1 - lam) * Ta + lam * Tb
+        r1 = (np.einsum('ikj,k->i', Fn, g.eps) - W0) / W0
+        self.max_resid = max(getattr(self, 'max_resid', 0.0), float(np.max(np.abs(r1))))
+        return self._restore(F, Fn), T1
+
+
+    # ---------- momentum restoring (item 6) ----------
+    def _restore(self, F0, Fn, frac=None):
+        """Give back the e-e share of the momentum change F0 -> Fn with the odd-in-xi shape h.
+        frac (ns, K): e-e share of each speed row's change (None: all of it)."""
+        if not self.momentum:
+            return Fn
+        g = self.g
+        dP = np.einsum('ikj,j->ik', Fn - F0, g.xi1) * self.pk[None, :]
+        dP = (dP if frac is None else frac * dP).sum(1)
+        N = Fn.sum(2)                                                      # (ns, K)
+        n = N.sum(1)
+        Te = np.maximum(2.0 / 3.0 * np.einsum('ik,k->i', N, g.eps) / n, 1e-6)
+        ef, G = chandra(g.v[None, :] / np.sqrt(2.0 * Te[:, None] * KEV / ME))
+        w = (ef - G) / (self.pk[None, :]**2 * g.v[None, :])                # nu_D^ee shape (per unit n A)
+        if self.mshape == 'nus':
+            w = w * 2.0 * (g.v[None, :]**2 / (2.0 * Te[:, None] * KEV / ME)) * G / np.maximum(ef - G, 1e-300)
+        h = (w * g.v[None, :] * N)[:, :, None] * (g.xi1 * g.dxi)[None, None, :]
+        Ph = np.einsum('ikj,k,j->i', h, self.pk, g.xi1)
+        a = np.where(Ph > 0, -dP / np.where(Ph > 0, Ph, 1.0), 0.0)
+        return Fn + a[:, None, None] * h
+
+    def momentum_of(self, F):
+        """Electron momentum per cell (phat units x number)."""
+        return np.einsum('ikj,k,j->i', F, self.pk, self.g.xi1)
+
+    # ---------- shared pieces: SG implicit p-relaxation with a given face coefficient ----------
+    def _sg_solve_b(self, F, Dhat, T, dt):
+        """Implicit SG relaxation toward exp(-eps/T) in every xi column, batched over cells.
+        Dhat (ns, K-1): face diffusion coefficient per unit T (D = Dhat*T, phat^2/s)."""
+        g = self.g
+        coef = self.pf[None, :]**2 * Dhat * T[:, None] / self.dpc[None, :]
+        x = self.g.xgap(T)                               # resting state: the grid's Maxwellian
+        A = coef * bern(x) / g.Vp[None, :-1]
+        Bm = coef * bern(-x) / g.Vp[None, 1:]
+        ns, K = F.shape[0], g.nk
+        lo = np.zeros((ns, K)); di = np.ones((ns, K)); up = np.zeros((ns, K))
+        di[:, :-1] += dt * A
+        di[:, 1:] += dt * Bm
+        lo[:, 1:] = -dt * A
+        up[:, :-1] = -dt * Bm
+        Fs = np.swapaxes(thomas(lo[:, None, :], di[:, None, :], up[:, None, :], np.swapaxes(F, 1, 2)), 1, 2)
+        Phi = A[:, :, None] * Fs[:, :-1] - Bm[:, :, None] * Fs[:, 1:]
+        Fn = F.copy()
+        Fn[:, :-1] -= dt * Phi
+        Fn[:, 1:] += dt * Phi
+        return Fn
+
+    @staticmethod
+    def _bracket_root(resid, Ta, Tb, tol, maxit=60):
+        """Vectorised root of an increasing residual r(T) per cell: expand the bracket, narrow it
+        with Illinois, return the convex combination of the two bracket solutions F (and T) that
+        zeroes the (linear-in-F) residual.  resid(T) -> (r, F)."""
+        ra, Fa = resid(Ta); rb, Fb = resid(Tb)
+        for _ in range(60):
+            lo_bad, hi_bad = ra > 0, rb < 0
+            if not (lo_bad.any() or hi_bad.any()):
+                break
+            Ta = np.where(lo_bad, Ta * 0.5, Ta); Tb = np.where(hi_bad, Tb * 2.0, Tb)
+            ra2, Fa2 = resid(Ta); rb2, Fb2 = resid(Tb)
+            ra = np.where(lo_bad, ra2, ra); rb = np.where(hi_bad, rb2, rb)
+            Fa = np.where(lo_bad[:, None, None], Fa2, Fa); Fb = np.where(hi_bad[:, None, None], Fb2, Fb)
+        wa, wb = ra.copy(), rb.copy()
+        side = np.zeros_like(Ta)
+        for _ in range(maxit):
+            if np.max(np.minimum(-ra, rb)) < tol or np.max(Tb - Ta) < 1e-14 * np.max(Tb):
+                break
+            Tn = (Ta * wb - Tb * wa) / np.where(wb != wa, wb - wa, 1.0)
+            Tn = np.where((Tn <= Ta) | (Tn >= Tb), 0.5 * (Ta + Tb), Tn)
+            rn, Fnn = resid(Tn)
+            up = rn > 0
+            wa = np.where(up & (side == -1), 0.5 * wa, wa)
+            wb = np.where(~up & (side == 1), 0.5 * wb, wb)
+            Tb = np.where(up, Tn, Tb); rb = np.where(up, rn, rb); wb = np.where(up, rn, wb)
+            Ta = np.where(~up, Tn, Ta); ra = np.where(~up, rn, ra); wa = np.where(~up, rn, wa)
+            Fb = np.where(up[:, None, None], Fnn, Fb); Fa = np.where(~up[:, None, None], Fnn, Fa)
+            side = np.where(up, -1, 1)
+        lam = np.clip(np.where(rb > ra, -ra / np.where(rb > ra, rb - ra, 1.0), 0.0), 0.0, 1.0)
+        Fn = (1 - lam)[:, None, None] * Fa + lam[:, None, None] * Fb
+        return Fn, (1 - lam) * Ta + lam * Tb
+
+    # ---------- electron-ion energy exchange, batched: F[i, k, j], eps_i[i] (erg/cm^3) ----------
+    def ei_Dhat(self, ni):
+        """Face coefficient per unit T for e-i exchange: (m_e/m_p) nu_D^ei(p) gamma / (m_e c^2)."""
+        pf = self.pf * ME * C                                              # p at faces, cgs
+        nuD = 4.0 * np.pi * ni[:, None] * QE**4 * self.lnL / (pf[None, :]**2 * self.vf[None, :])
+        return (ME / MP) * nuD * self.gf[None, :] / MEC2_KEV
+
+    def ei_step_b(self, F, eps_i, ni, dt, tol=1e-14):
+        """Backward-Euler e-i exchange. Returns new F and the common operator temperature T*
+        (= ion temperature after the step, keV). Energy moved: sum eps (Fn - F) * KEV, to come
+        out of eps_i (by subtraction in the caller)."""
+        g = self.g
+        Dhat = self.ei_Dhat(ni)
+        W0 = np.einsum('ikj,k->i', F, g.eps)                              # keV/cm^3
+        Te = 2.0 / 3.0 * W0 / F.sum(axis=(1, 2))
+        Ti0 = eps_i / (1.5 * ni * KEV)
+        scale = np.maximum(Te, Ti0)
+
+        def resid(T):                                                      # increasing in T
+            Fn = self._sg_solve_b(F, Dhat, T, dt)
+            dW = np.einsum('ikj,k->i', Fn, g.eps) - W0
+            return (T - (Ti0 - dW / (1.5 * ni))) / scale, Fn
+
+        Fn, T = self._bracket_root(resid, 0.9 * np.minimum(Te, Ti0), 1.1 * np.maximum(Te, Ti0), tol)
+        return Fn, T
+
+    # ---------- combined e-e + e-i energy relaxation (the physical one; e-i must not be split) ----------
+    def _sg2_solve_b(self, F, parts, dt):
+        """Implicit solve of  F' = F + dt * div( sum_parts SG flux(coef_q, T_q) ),  batched.
+        parts = [(Dhat_q (ns,K-1), T_q (ns,))]. Returns F' and each part's energy change
+        dt * sum_faces Phi_q(F') * d_eps (keV/cm^3), evaluated on the implicit state."""
+        g = self.g
+        AB = []
+        for Dhat, T in parts:
+            coef = self.pf[None, :]**2 * Dhat * T[:, None] / self.dpc[None, :]
+            x = self.g.xgap(T)                               # resting state: the grid's Maxwellian
+            AB.append((coef * bern(x) / g.Vp[None, :-1], coef * bern(-x) / g.Vp[None, 1:]))
+        A = sum(a for a, _ in AB); Bm = sum(b for _, b in AB)
+        ns, K = F.shape[0], g.nk
+        lo = np.zeros((ns, K)); di = np.ones((ns, K)); up = np.zeros((ns, K))
+        di[:, :-1] += dt * A
+        di[:, 1:] += dt * Bm
+        lo[:, 1:] = -dt * A
+        up[:, :-1] = -dt * Bm
+        Fs = np.swapaxes(thomas(lo[:, None, :], di[:, None, :], up[:, None, :], np.swapaxes(F, 1, 2)), 1, 2)
+        Fn = F.copy()
+        dW = []
+        for a, b in AB:
+            Phi = a[:, :, None] * Fs[:, :-1] - b[:, :, None] * Fs[:, 1:]        # k -> k+1
+            Fn[:, :-1] -= dt * Phi
+            Fn[:, 1:] += dt * Phi
+            dW.append(dt * np.einsum('ikj,k->i', Phi, self.de))
+        return Fn, dW
+
+    def energy_ei_step_b(self, F, eps_i, ni, dt, tol=1e-13):
+        """e-e relaxation and e-i exchange in ONE backward-Euler solve. Two temperatures per cell:
+          T_ee : e-e part conserves electron energy exactly (inner root),
+          T*   : the ion temperature after the step, T* = T_i0 - dW_e/(1.5 n_i) (outer root).
+        Why combined: the e-i energy rate is dominated by slow electrons (Q ~ <1/v> - f(p->0) T_i);
+        there e-i alone is stiff, saturates in one step, and the split e-e step cannot keep the
+        core Maxwellian during it -> 10-30% too slow exchange at dt << tau_eq (Test 12)."""
+        g = self.g
+        n = F.sum(axis=(1, 2))
+        W0 = np.einsum('ikj,k->i', F, g.eps)
+        Te = np.maximum(2.0 / 3.0 * W0 / n, 1e-6)
+        Ti0 = eps_i / (1.5 * ni * KEV)
+        Dee = lambda T: self.D_ee(n[:, None], Te[:, None], T[:, None], self.vf[None, :], self.gf[None, :]) / T[:, None]
+        Dei = self.ei_Dhat(ni)
+        scale = np.maximum(Te, Ti0)
+        self._Tee = Te.copy()
+
+        def inner(Ts):
+            def r_ee(T):
+                Fn, (dee, _) = self._sg2_solve_b(F, [(Dee(T), T), (Dei, Ts)], dt)
+                return dee / W0, Fn
+            Tg = self._Tee
+            Fn, Tee = self._bracket_root(r_ee, 0.95 * Tg, 1.05 * Tg, tol)
+            self._Tee = Tee
+            return Fn, Tee
+
+        def outer(Ts):
+            Fn, Tee = inner(Ts)
+            dW = np.einsum('ikj,k->i', Fn, g.eps) - W0
+            return (Ts - (Ti0 - dW / (1.5 * ni))) / scale, Fn
+
+        Fn, Ts = self._bracket_root(outer, 0.9 * np.minimum(Te, Ti0), 1.1 * np.maximum(Te, Ti0), tol)
+        # diagnostics on the final state: e-e energy residual (should be ~tol)
+        _, (dee, dei) = self._sg2_solve_b(F, [(Dee(self._Tee), self._Tee), (Dei, Ts)], dt)
+        self.ee_resid = float(np.max(np.abs(dee / W0)))
+        return self._restore(F, Fn), self._Tee, Ts
+
+    def step_ei_b(self, F, eps_i, ni, dt):
+        F1, Tee, Ts = self.energy_ei_step_b(F, eps_i, ni, dt)
+        return self.pitch_step_b(F1, dt, Tee, ni), Tee, Ts
+
+    def nuD_phys(self, ne, Te, ni, p_hat, v):
+        """Physical deflection rate nu_D^ee + nu_D^ei (1/s); ne, Te, ni broadcast against p_hat, v."""
+        A = 4.0 * np.pi * QE**4 * self.lnL
+        p = p_hat * ME * C
+        ef, G = chandra(v / np.sqrt(2.0 * Te * KEV / ME))
+        return A / (p**2 * v) * (ne * (ef - G) + ni)
+
+    def nuD_cells(self, F, Tnu=None, ni=None):
+        """Deflection rate per cell and speed bin (ns, K), as used by the pitch-angle step.
+        The UGKS streaming face flux must use the same rate."""
+        g = self.g
+        n = F.sum(axis=(1, 2))
+        if ni is None:                                                          # electrons only
+            Te = 2.0 / 3.0 * np.einsum('ikj,k->i', F, g.eps) / n if (self.rates == 'physical' or Tnu is None) else Tnu
+            return self.nuD_e(n[:, None], Te[:, None], g.pc[None, :], g.v[None, :])
+        Te = 2.0 / 3.0 * np.einsum('ikj,k->i', F, g.eps) / n                      # field-electron T (moment)
+        return self.nuD_phys(n[:, None], Te[:, None], ni[:, None], g.pc[None, :], g.v[None, :])
+
+    def pitch_step_b(self, F, dt, Tnu, ni=None, nuD=None):
+        g = self.g
+        if nuD is None:
+            nuD = self.nuD_cells(F, Tnu, ni)
+        # e-e share of the deflection (its momentum loss is restored; the e-i share is real)
+        frac = np.clip(self.nuD_cells(F, Tnu, None) / np.maximum(nuD, 1e-300), 0.0, 1.0) if (ni is not None) else None
+        c = 0.5 * nuD[:, :, None] * self.xfac[None, None, :]
+        a = c / g.dxi[None, None, :-1]
+        b = c / g.dxi[None, None, 1:]
+        ns, K, J = F.shape
+        lo = np.zeros((ns, K, J)); di = np.ones((ns, K, J)); up = np.zeros((ns, K, J))
+        di[:, :, :-1] += dt * a
+        di[:, :, 1:] += dt * b
+        lo[:, :, 1:] = -dt * a
+        up[:, :, :-1] = -dt * b
+        Fs = thomas(lo, di, up, F)
+        Phi = a * Fs[:, :, :-1] - b * Fs[:, :, 1:]
+        Fn = F.copy()
+        Fn[:, :, :-1] -= dt * Phi
+        Fn[:, :, 1:] += dt * Phi
+        return self._restore(F, Fn, frac)
+
+    def step_b(self, F, dt):
+        F1, T = self.energy_step_b(F, dt)
+        return self.pitch_step_b(F1, dt, T), T

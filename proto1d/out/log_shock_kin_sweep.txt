@@ -1,0 +1,8 @@
+FINAL ns=100 dlnp=0.1 stream=0: Mach 2.509  Te/Ti=0.6545  W_eff=0.1628  r=2.7101 (RH 2.7092)  Ppar/Pperp=1.0000
+FINAL ns=100 dlnp=0.05 stream=0: Mach 2.509  Te/Ti=0.6560  W_eff=0.1651  r=2.7080 (RH 2.7092)  Ppar/Pperp=1.0000
+FINAL ns=200 dlnp=0.1 stream=0: Mach 2.509  Te/Ti=0.6731  W_eff=0.1822  r=2.7145 (RH 2.7092)  Ppar/Pperp=1.0000
+FINAL ns=200 dlnp=0.05 stream=0: Mach 2.509  Te/Ti=0.7063  W_eff=0.2187  r=2.7091 (RH 2.7092)  Ppar/Pperp=1.0000
+FINAL ns=400 dlnp=0.1 stream=0: Mach 2.509  Te/Ti=0.7053  W_eff=0.2194  r=2.7131 (RH 2.7092)  Ppar/Pperp=1.0000
+FINAL ns=400 dlnp=0.05 stream=0: Mach 2.509  Te/Ti=0.7296  W_eff=0.2435  r=2.7102 (RH 2.7092)  Ppar/Pperp=1.0000
+FINAL ns=800 dlnp=0.1 stream=0 lnL=20: Mach 2.509  Te/Ti=0.7606  W_eff=0.2791  r=2.7136 (RH 2.7092)  Ppar/Pperp=1.0000
+FINAL ns=800 dlnp=0.05 stream=0 lnL=20: Mach 2.509  Te/Ti=0.7694  W_eff=0.2887  r=2.7111 (RH 2.7092)  Ppar/Pperp=1.0000

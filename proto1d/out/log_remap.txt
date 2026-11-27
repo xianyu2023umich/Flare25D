@@ -1,0 +1,18 @@
+400 steps = 1.1 box crossings at 1 keV;  U = -0.0938 keV per face
+state   collisions   remap    U err       L1      max   W>1keV      minF     work       dn    s
+    B         none   point  3.3e-02  1.8e-02  2.6e+00  6.0e-03  -8.4e-08  2.1e-10  4.4e-16   10
+    B         none    flat  1.3e-02  1.2e-02  5.1e-01  5.0e-03  -4.8e-08  7.8e-11  4.4e-16   11
+    B         none  linear  1.4e-02  1.2e-02  5.1e-01  5.0e-03  -4.7e-08  7.9e-11  4.4e-16   11
+    B         none     exp  1.4e-02  1.2e-02  5.1e-01  5.0e-03  -4.8e-08  7.9e-11  4.4e-16   11
+    B         weak   point  1.3e-02  4.3e-03  1.4e-01  4.7e-03  -6.6e-08  7.6e-11  1.6e-15   11
+    B         weak    flat  1.3e-02  3.8e-03  1.4e-01  4.7e-03  -3.4e-08  7.4e-11  2.2e-15   13
+    B         weak  linear  1.3e-02  3.8e-03  1.4e-01  4.7e-03  -3.4e-08  7.4e-11  1.4e-15   13
+    B         weak     exp  1.3e-02  3.8e-03  1.4e-01  4.7e-03  -3.4e-08  7.4e-11  2.1e-15   13
+    B     moderate   point  8.3e-03  9.1e-04  6.3e-02  2.7e-03  -5.0e-08  7.1e-11  1.8e-15   11
+    B     moderate    flat  8.3e-03  9.1e-04  6.3e-02  2.6e-03  -5.0e-08  7.1e-11  8.9e-16   13
+    B     moderate  linear  8.3e-03  9.1e-04  6.3e-02  2.6e-03  -5.0e-08  7.1e-11  1.6e-15   13
+    B     moderate     exp  8.3e-03  9.1e-04  6.3e-02  2.6e-03  -5.0e-08  7.1e-11  1.6e-15   13
+   2T         none   point  3.1e-02  1.3e-02  2.5e+00  2.2e-03  +1.4e-05  3.0e-07  6.7e-16   10
+   2T         none    flat  1.6e-02  8.7e-03  5.3e-01  2.0e-03  +1.4e-05  3.1e-07  6.7e-16   12
+   2T         none  linear  1.6e-02  8.7e-03  5.1e-01  2.0e-03  +1.4e-05  3.1e-07  6.7e-16   12
+   2T         none     exp  1.6e-02  8.7e-03  5.1e-01  2.0e-03  +1.4e-05  3.1e-07  6.7e-16   12

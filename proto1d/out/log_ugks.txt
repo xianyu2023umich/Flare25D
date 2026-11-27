@@ -1,0 +1,47 @@
+2 speed bins x 16 xi bins;  <xi^2> discrete = 0.33120
+(a) nu = 0: UGKS vs independent MUSCL-Hancock, max rel diff = 0.0e+00
+
+(b) decay of cos(pi s/L): scheme decay / exact decay   (1 = exact; >1 = too much diffusion)
+    upwind = current scheme (MUSCL + Heun); UGKS = one time-integrated flux per step.
+    v dt/dx = 0.4/slow: slow = 1 is a bin at the fastest speed, slow = 30 a slow (collisional) bin in a real run
+      Kn  slow   ns  exact decay     upwind  UGKS no P      UGKS     dN/N
+   1e-04     1   32   1.0775e-05   1988.947      1.004     0.999  1.1e-16
+   1e-04     1   64   5.3877e-06   1993.457      1.001     1.000  2.2e-16
+   1e-03     1   32   1.0775e-04    199.775      1.004     0.999  2.2e-16
+   1e-03     1   64   5.3877e-05    200.229      1.001     1.000  0.0e+00
+   1e-02     1   32   1.0767e-03     20.864      1.004     0.999  2.2e-16
+   1e-02     1   64   5.3857e-04     20.916      1.001     1.000  2.2e-16
+   1e-01     1   32   1.0687e-02      2.973      1.003     0.999  2.2e-16
+   1e-01     1   64   5.3656e-03      2.985      1.001     1.000  1.1e-16
+   1e+00     1   32   9.9496e-02      1.185      0.997     0.997  0.0e+00
+   1e+00     1   64   5.1726e-02      1.192      0.998     0.998  1.1e-16
+   1e+01     1   32   2.6375e-01      1.009      0.991     0.991  2.2e-16
+   1e+01     1   64   3.8170e-01      1.014      0.998     0.998  2.2e-16
+   1e+02     1   32   4.7444e-03      1.004      1.001     1.001  2.2e-16
+   1e+02     1   64   1.8576e-02      1.001      0.998     0.998  2.2e-16
+   1e-04    30   32   1.0775e-05     87.482      1.152     0.999  1.1e-16
+   1e-03    30   32   1.0775e-04      9.649      1.150     0.999  4.4e-16
+   1e-02    30   32   1.0767e-03      1.866      1.109     1.029  2.2e-16
+   1e-01    30   32   1.0687e-02      1.087      1.019     1.017  3.3e-16
+   1e+00    30   32   9.9496e-02      1.009      1.003     1.003  4.4e-16
+   1e+01    30   32   2.6375e-01      1.002      1.001     1.001  2.2e-16
+   1e+02    30   32   4.7444e-03      1.004      1.004     1.004  0.0e+00
+
+(c) positivity with steep initial data: min F / max F0 of the state (after scattering), and the
+    transient min after streaming before scattering refills the direction bins; current scheme for reference
+  isotropic top-hat  Kn =  1e-03 slow =   1: state +9.8e-05  transient +3.5e-05   (current scheme state +9.8e-05)   dN/N = 8.2e-16
+  isotropic top-hat  Kn =  1e-03 slow =  30: state +9.8e-05  transient +1.2e-06   (current scheme state +9.8e-05)   dN/N = 6.8e-16
+  isotropic top-hat  Kn =  1e-01 slow =   1: state +9.1e-05  transient +3.5e-05   (current scheme state +9.8e-05)   dN/N = 1.5e-15
+  isotropic top-hat  Kn =  1e-01 slow =  30: state +7.1e-06  transient +1.2e-06   (current scheme state +9.8e-05)   dN/N = 9.5e-16
+  isotropic top-hat  Kn =  1e+01 slow =   1: state +3.4e-05  transient +3.5e-05   (current scheme state +9.8e-05)   dN/N = 1.9e-15
+  isotropic top-hat  Kn =  1e+01 slow =  30: state +5.8e-05  transient +5.8e-05   (current scheme state +9.8e-05)   dN/N = 8.2e-16
+  isotropic top-hat  Kn =  1e+06 slow =   1: state +9.8e-05  transient +9.8e-05   (current scheme state +9.8e-05)   dN/N = 1.4e-16
+  isotropic top-hat  Kn =  1e+06 slow =  30: state +9.8e-05  transient +9.8e-05   (current scheme state +9.8e-05)   dN/N = 1.4e-16
+  forward beam blob  Kn =  1e-03 slow =   1: state +1.0e-09  transient +1.0e-09   (current scheme state +1.0e-09)   dN/N = 7.3e-16
+  forward beam blob  Kn =  1e-03 slow =  30: state +1.0e-09  transient +1.0e-09   (current scheme state +1.0e-09)   dN/N = 1.8e-16
+  forward beam blob  Kn =  1e-01 slow =   1: state +1.0e-09  transient +1.0e-09   (current scheme state +1.0e-09)   dN/N = 1.8e-15
+  forward beam blob  Kn =  1e-01 slow =  30: state +1.0e-09  transient +0.0e+00   (current scheme state +1.0e-09)   dN/N = 9.1e-16
+  forward beam blob  Kn =  1e+01 slow =   1: state +5.2e-12  transient -2.6e-23   (current scheme state +5.9e-10)   dN/N = 2.2e-15
+  forward beam blob  Kn =  1e+01 slow =  30: state +2.6e-25  transient -1.0e-25   (current scheme state +3.5e-10)   dN/N = 2.4e-15
+  forward beam blob  Kn =  1e+06 slow =   1: state +1.0e-09  transient +1.0e-09   (current scheme state +1.0e-09)   dN/N = 1.8e-16
+  forward beam blob  Kn =  1e+06 slow =  30: state +1.0e-09  transient +1.0e-09   (current scheme state +1.0e-09)   dN/N = 1.8e-16

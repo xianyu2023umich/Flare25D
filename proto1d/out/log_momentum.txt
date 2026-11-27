@@ -1,0 +1,15 @@
+grid 92 x 16;  T = 0.2 keV, n = 1e+10, tau_ee = 4.86e-03 s
+A  electrons only momentum=False: P/P0 after 1, 10, 40 tau = 0.645980 0.017553 2.127e-06   |dN|/N 2.2e-16  |dW|/W 1.2e-15  minF/maxF +7.4e-309
+A  electrons only momentum=True : P/P0 after 1, 10, 40 tau = 1.000000 1.000000 1.000e+00   |dN|/N 0.0e+00  |dW|/W 6.7e-16  minF/maxF +7.4e-309
+B  with protons   momentum=False: P/P0 after 1, 10, 40 tau = 0.487758 0.003629 2.728e-07   |dN|/N 0.0e+00  |dW|/W 1.0e-15  minF/maxF +7.4e-309
+B  with protons   momentum=True : P/P0 after 1, 10, 40 tau = 0.709066 0.038546 4.282e-06   |dN|/N 2.2e-16  |dW|/W 8.9e-16  minF/maxF +7.4e-309
+    momentum decay rate 0.324 / tau_ee
+
+C  conductivity, 25 cells (lambda_T/ds = 0.10), dt = 8.54e-04 s = 0.176 tau, 30 tau
+   momentum=False shape=nuD: sigma = 1.237e+16 s^-1 (E averaged over the last 30%)  ratio to Spitzer 0.509   [40-70%: 0.999 of that;  step-to-step E scatter 2.5e-04]  [45 s]
+   momentum=True  shape=nuD: sigma = 1.978e+16 s^-1 (E averaged over the last 30%)  ratio to Spitzer 0.816   [40-70%: 0.994 of that;  step-to-step E scatter 7.8e-04]  [45 s]
+   momentum=True  shape=nus: sigma = 2.235e+16 s^-1 (E averaged over the last 30%)  ratio to Spitzer 0.922   [40-70%: 0.993 of that;  step-to-step E scatter 1.5e-03]  [46 s]
+C  conductivity, 50 cells (lambda_T/ds = 0.20), dt = 4.27e-04 s = 0.088 tau, 30 tau
+   momentum=False shape=nuD: sigma = 1.239e+16 s^-1 (E averaged over the last 30%)  ratio to Spitzer 0.510   [40-70%: 1.000 of that;  step-to-step E scatter 6.5e-05]  [208 s]
+   momentum=True  shape=nuD: sigma = 1.935e+16 s^-1 (E averaged over the last 30%)  ratio to Spitzer 0.798   [40-70%: 0.999 of that;  step-to-step E scatter 1.9e-04]  [195 s]
+   momentum=True  shape=nus: sigma = 2.189e+16 s^-1 (E averaged over the last 30%)  ratio to Spitzer 0.903   [40-70%: 0.998 of that;  step-to-step E scatter 3.9e-04]  [198 s]

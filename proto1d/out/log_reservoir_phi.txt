@@ -1,0 +1,28 @@
+t=0.050s  max|E|=6.255e-09  energy-budget residual / W0 = 1.88e-13   (12s)
+t=0.100s  max|E|=5.860e-09  energy-budget residual / W0 = 2.32e-13   (24s)
+t=0.150s  max|E|=6.621e-09  energy-budget residual / W0 = 2.40e-13   (36s)
+t=0.200s  max|E|=6.623e-09  energy-budget residual / W0 = 3.10e-13   (48s)
+t=0.250s  max|E|=6.668e-09  energy-budget residual / W0 = 3.29e-13   (61s)
+t=0.300s  max|E|=6.724e-09  energy-budget residual / W0 = 2.61e-13   (74s)
+t=0.350s  max|E|=6.783e-09  energy-budget residual / W0 = 2.40e-13   (86s)
+t=0.399s  max|E|=6.841e-09  energy-budget residual / W0 = 2.52e-13   (98s)
+t=0.449s  max|E|=6.898e-09  energy-budget residual / W0 = 1.61e-13   (110s)
+t=0.499s  max|E|=6.952e-09  energy-budget residual / W0 = 2.15e-13   (122s)
+
+current-constraint residual (max |Gamma_e| / Fb over run) = 9.92e-15
+electron energy-budget closure: 2.15e-13 of W0   (E-work total = -8.20e-04 of W0)
+density drift max |n_e - n0|/n0: final 3.81e-16, max over run 5.72e-16
+cell current after phi (max over run) / Fb = 9.67e-15
+s (Mm)   Gamma_beam   Gamma_return   E∥ (statV/cm)   e*Gb/sigma    T (keV)   <E_beam> (keV)
+   0.1   2.997e+17   -2.997e+17      4.579e-09    4.185e-09   0.2104   30.15
+   1.1   2.997e+17   -2.997e+17      3.550e-09    4.185e-09   0.2171   29.94
+   2.0   2.997e+17   -2.997e+17      3.609e-09    4.185e-09   0.2169   29.73
+   3.0   2.997e+17   -2.997e+17      3.617e-09    4.185e-09   0.2166   29.51
+   4.0   2.997e+17   -2.997e+17      3.625e-09    4.185e-09   0.2162   29.29
+   5.0   2.997e+17   -2.997e+17      3.635e-09    4.185e-09   0.2159   29.06
+   6.0   2.997e+17   -2.997e+17      3.645e-09    4.185e-09   0.2155   28.84
+   7.0   2.997e+17   -2.997e+17      3.663e-09    4.185e-09   0.2151   28.61
+   8.1   2.997e+17   -2.997e+17      3.724e-09    4.185e-09   0.2144   28.38
+   9.1   2.997e+17   -2.997e+17      4.054e-09    4.184e-09   0.2113   28.14
+energy an electron loses to E∥ over the loop: 1.12 keV  (sign: + means decelerated)
+saved out/test3_return_current_reservoir_phi.png

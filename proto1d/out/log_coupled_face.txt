@@ -1,0 +1,6 @@
+t=0.050s  steps=79  energy err=1.68e-16  mass err=6.07e-16  max|ne-ni|/n0 (run)=6.68e-15  dln s_i in [-7.11e-15, 1.38e-06]  face flux resid/(n0 vT)=2.6e-18  exch res=7.0e-16 flips=24 rk-defect/Et=6.7e-09  max|u|=2.46e+05 cm/s  (63s)
+t=0.100s  steps=157  energy err=-1.68e-16  mass err=4.05e-16  max|ne-ni|/n0 (run)=7.63e-15  dln s_i in [-7.11e-15, 1.87e-06]  face flux resid/(n0 vT)=2.9e-18  exch res=9.4e-16 flips=24 rk-defect/Et=6.7e-09  max|u|=3.94e+05 cm/s  (167s)
+t=0.250s  steps=394  energy err=-3.37e-16  mass err=6.07e-16  max|ne-ni|/n0 (run)=9.73e-15  dln s_i in [-1.42e-14, 2.55e-06]  face flux resid/(n0 vT)=3.1e-18  exch res=1.0e-15 flips=24 rk-defect/Et=6.7e-09  max|u|=6.96e+05 cm/s  (331s)
+t=0.500s  steps=787  energy err=-6.74e-16  mass err=4.05e-16  max|ne-ni|/n0 (run)=1.13e-14  dln s_i in [-1.42e-14, 3.10e-06]  face flux resid/(n0 vT)=3.1e-18  exch res=1.1e-15 flips=24 rk-defect/Et=6.7e-09  max|u|=9.71e+05 cm/s  (584s)
+t=1.000s  steps=1574  energy err=1.35e-15  mass err=2.02e-16  max|ne-ni|/n0 (run)=1.14e-14  dln s_i in [-1.92e-13, 3.94e-06]  face flux resid/(n0 vT)=3.1e-18  exch res=1.1e-15 flips=24 rk-defect/Et=6.7e-09  max|u|=1.24e+06 cm/s  (1103s)
+saved out/test5_coupled_face_o2_n100_x16.png

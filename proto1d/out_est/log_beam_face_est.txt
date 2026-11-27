@@ -1,0 +1,12 @@
+grid 92 x 16, 50 cells, dt = 4.27e-04 s
+
+n0 = 1e+10: sigma(code) = 2.195e+16 s^-1 at T = 0.200 keV;  Spitzer (Z=1) 2.424e+16  (ratio 0.91)   [215 s]
+  t = 0.050 s  max E = 4.091e-09 statV/cm  energy closure 8.4e-16  current 4.0e-17  charge 8.9e-16   [307 s]
+  t = 0.100 s  max E = 3.765e-09 statV/cm  energy closure 9.7e-16  current 4.0e-17  charge 1.6e-14   [431 s]
+  t = 0.150 s  max E = 3.569e-09 statV/cm  energy closure 9.7e-16  current 4.0e-17  charge 1.6e-14   [520 s]
+  t = 0.200 s  max E = 3.430e-09 statV/cm  energy closure 9.7e-16  current 4.0e-17  charge 1.6e-14   [608 s]
+  t = 0.250 s  max E = 3.302e-09 statV/cm  energy closure 9.7e-16  current 4.0e-17  charge 1.6e-14   [695 s]
+  beam flux in cell 0 / injected: 0.997
+  current residual 4.0e-17, charge 1.6e-14, energy closure 9.7e-16 (field work -8.07e-11 of W0)
+  E|| / (e Gamma_beam / sigma) in the interior: mean 0.457, range 0.454-0.461
+  potential drop along the loop: 0.87 kV;  beam mean energy 28.87 -> 25.91 keV;  T 0.2063-0.2109 keV

@@ -1,0 +1,8 @@
+t=0.250s  steps=787  energy err=-1.68e-16  mass err=2.02e-16  max|ne-ni|/n0 (run)=7.63e-16  dln s_i in [-2.92e-05, 1.51e-05]  exch res=0.0e+00 flips=0  max|u|=6.05e+05 cm/s  (81s)
+t=0.500s  steps=1574  energy err=-1.18e-15  mass err=2.02e-16  max|ne-ni|/n0 (run)=9.54e-16  dln s_i in [-8.34e-05, 5.89e-05]  exch res=0.0e+00 flips=0  max|u|=8.20e+05 cm/s  (159s)
+t=1.000s  steps=3147  energy err=-1.18e-15  mass err=-2.02e-16  max|ne-ni|/n0 (run)=1.14e-15  dln s_i in [-2.24e-04, 1.94e-04]  exch res=0.0e+00 flips=0  max|u|=1.03e+06 cm/s  (326s)
+t=1.000s  steps=3148  energy err=-1.01e-15  mass err=-2.02e-16  max|ne-ni|/n0 (run)=1.14e-15  dln s_i in [-2.24e-04, 1.94e-04]  exch res=0.0e+00 flips=0  max|u|=1.03e+06 cm/s  (326s)
+Traceback (most recent call last):
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/test_coupled.py", line 72, in <module>
+    import matplotlib
+ModuleNotFoundError: No module named 'matplotlib'

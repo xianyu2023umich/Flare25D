@@ -1,0 +1,5 @@
+t=0.250s  steps=787  energy err=-8.42e-16  mass err=-2.02e-16  max|ne-ni|/n0 (run)=2.47e-02  max|dln s_i|=1.97e-05  max|u|=5.44e+05 cm/s  (64s)
+t=0.500s  steps=1574  energy err=-1.52e-15  mass err=-2.02e-16  max|ne-ni|/n0 (run)=2.90e-02  max|dln s_i|=6.01e-05  max|u|=7.09e+05 cm/s  (115s)
+t=1.000s  steps=3147  energy err=-1.18e-15  mass err=-2.02e-16  max|ne-ni|/n0 (run)=3.04e-02  max|dln s_i|=1.80e-04  max|u|=8.63e+05 cm/s  (218s)
+t=1.000s  steps=3148  energy err=-1.01e-15  mass err=-2.02e-16  max|ne-ni|/n0 (run)=3.04e-02  max|dln s_i|=1.80e-04  max|u|=8.63e+05 cm/s  (218s)
+saved out/test5_coupled_nophi.png

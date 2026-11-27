@@ -1,0 +1,9 @@
+grid: 104 p cells x 32 xi cells
+(a) Maxwellian after one big step: max|dF|/max F = 5.07e-13, operator T = 1.000000000000007 keV (set 1.0)
+(b) beam: n_b/n = 2.00%, beam energy fraction = 30.50%
+    max relative number error over run = 3.74e-16
+    max relative energy error over run = 3.39e-14
+    min F over run = 0.000e+00  (must be >= 0)
+    final operator T = 1.409197 keV;  L1 |F - discrete Maxwellian(T)| / n = 2.42e-11
+    final anisotropy P_perp/P_par = 1.000000,  parallel flux / (n v_th) = 1.39e-11
+saved ./test1_collisions.png

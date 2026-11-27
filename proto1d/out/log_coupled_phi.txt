@@ -1,0 +1,9 @@
+/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py:40: RuntimeWarning: invalid value encountered in divide
+  cp[..., i] = up[..., i] / m
+/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py:41: RuntimeWarning: divide by zero encountered in scalar divide
+  dp[..., i] = (rhs[..., i] - lo[..., i] * dp[..., i - 1]) / m
+/Users/xianyu/Documents/research/Flare25D/proto1d/coupled.py:135: RuntimeWarning: invalid value encountered in subtract
+  Q = -a * (psi[1:] - psi[:-1])                              # interior faces, + toward +s
+/Users/xianyu/Documents/research/Flare25D/proto1d/test_coupled.py:82: UserWarning: No artists with labels found to put in legend.  Note that artists whose label start with an underscore are ignored when legend() is called with no argument.
+  a.set_xlabel('s (Mm)'); a.legend(fontsize=7)
+saved out/test5_coupled_phi.png

@@ -1,0 +1,23 @@
+grid 117 p x 4 xi;  tau_e(1 keV) = 5.440e-02 s,  e-folding of T_e - T_i ~ 25.0 s
+
+(a) relaxation vs Braginskii (errors in T_e - T_i relative to the initial 0.8 keV)
+  scheme   dt [s]  steps   max|dTe|   max|dTi|  T* vs T_i     E err
+combined    20.00      4   6.00e-02   5.43e-02    8.5e-16   0.0e+00
+combined    10.00      8   4.06e-02   3.50e-02    6.7e-16   0.0e+00
+combined     5.00     15   2.56e-02   1.99e-02    8.7e-16   0.0e+00
+combined     2.50     30   1.75e-02   1.19e-02    9.3e-16   0.0e+00
+combined     1.25     60   1.33e-02   7.65e-03    1.1e-15   0.0e+00
+   end (t = 75 s): kinetic T_e = 0.60601, T_i = 0.59853;  Braginskii 0.60184, 0.59816
+   split    20.00      4   1.66e-01   1.61e-01    4.9e-16   0.0e+00
+   split    10.00      8   1.34e-01   1.28e-01    7.7e-16   0.0e+00
+   split     5.00     15   1.02e-01   9.68e-02    6.6e-16   0.0e+00
+   split     2.50     30   7.90e-02   7.33e-02    8.6e-16   0.0e+00
+   split     1.25     60   6.14e-02   5.57e-02    1.0e-15   0.0e+00
+   end (t = 75 s): kinetic T_e = 0.61416, T_i = 0.59039;  Braginskii 0.60184, 0.59816
+
+(c) stiff limit: one step, dt = 1e5 x e-folding time
+   T_e = 0.603357, T_i = 0.601188 (common T = 0.600000 in the continuum);  E err = 0.0e+00
+   electrons = discrete Maxwellian at T_i: max|F - F_M|/max F = 1.9e-05
+
+(d) beam 20-300 keV (2% of n) on a 1 keV core: energy lost by the beam to ions vs to electrons
+   one 0.05 s step, energy change of the >20 keV part: e-e -3.929e+08, e-i -1.370e+05 keV/cm^3  (ratio 3.5e-04; m_e/m_p = 5.4e-04)
