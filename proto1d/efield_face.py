@@ -206,6 +206,7 @@ class FaceField:
         switches to steep slopes), so it is not done."""
         cp, jp, jn = self.cp, self.jp, self.jn
         ns, mir = cp.ns, cp.mirror
+        U_in = np.array(Us, float)                                      # linearisation point of the lean
         m = lambda X: X[..., mir]
         n = F.sum((1, 2))
         T = self.g.T_of(self.g.energy(F) / n)                          # each cell's own Maxwellian
@@ -258,6 +259,44 @@ class FaceField:
             sNL=slg[L].sum(2), sNR=slg[R].sum(2),
             upP=FRg[L][:, :, jp], slP=slg[L][:, :, jp], srcP=Fg[L][:, :, jp],   # + movers, left labels
             upM=FLg[R][:, :, jn], slM=slg[R][:, :, jn], srcM=Fg[R][:, :, jn])   # - movers, right labels
+        self.p['lean'] = None
+        if getattr(self, 'lean', None) is not None:
+            self.p['lean'] = self._lean(Fg, U_in, nuf, A, ds=cp.ds)
+
+    def _lean(self, Fg, U0, nuf, A, ds):
+        """Lean picked up during the step with the FULL collision operator (energy diffusion + pitch +
+        e-e momentum return). With nu_D alone, the free-flight term (weight E = <t e^{-nu t}>) and the
+        collided term (weight C) add up to  (E + C) = (1 - A)/nu_D:  lean = -(1 - A) S / nu_D,
+        S = v xi d f0/ds (even-spread share). The full operator replaces -S/nu_D by its steady response
+        L^{-1} S (Chapman-Enskog: L G = S), so the correction added in contents() is
+            Delta(U) = (1 - A) [L^{-1} S + S / nu_D](U),   linear in U about U0:  Q0 + (U - U0) Q1.
+        Exact for a pitch-only L at every dt (Delta = 0), exact for dt >> tau (A -> 0: lean = L^{-1} S
+        plus the never-collided A F_up), and O(nu dt) on an O(nu dt) term for dt << tau.
+        L is built from the face plasma (average of the two cells); d f0/ds is compared at equal total
+        energy (both frames averaged), so it carries the field.
+        self.lean = dict(col=Collisions, ni=(ns,) or None, nuD=None or 'face' (Lorentz test: L = pitch
+        with this face's nu_D), energy=True)."""
+        lp, g, ns = self.lean, self.g, self.cp.ns
+        L, R = slice(0, ns + 1), slice(1, ns + 2)
+        NL, NR = Fg[L].sum(2), Fg[R].sum(2)
+        TL, TR = self.Tg[:-1], self.Tg[1:]
+        sh = lambda N, u, T: self.shift(N[:, :, None], u, self.vol1, T)[:, :, 0]
+        dNa = lambda U: 0.5 * ((sh(NR, U, TR) - NL) + (NR - sh(NL, -U, TL))) / ds
+        e = 1e-4 * 0.5 * (TL + TR)
+        d0, d1 = dNa(U0), (dNa(U0 + e) - dNa(U0 - e)) / (2 * e)[:, None]
+        on = np.zeros(ns + 1, bool); on[self.fs] = True                 # faces that carry a flux
+        d0[~on] = 0.0; d1[~on] = 0.0
+        vw = (g.v[:, None] * g.xi1[None, :] * 0.5 * g.dxi[None, :])[None]   # v xi * even-spread share
+        S = np.stack([vw * d0[:, :, None], vw * d1[:, :, None]], -1)      # (nf, K, J, 2)
+        Fbar = 0.5 * (Fg[L] + Fg[R])
+        ni = lp.get('ni')
+        if ni is not None:
+            nig = np.concatenate([ni[:1], ni, ni[-1:]])
+            ni = 0.5 * (nig[:-1] + nig[1:])
+        nuD = nuf if lp.get('nuD') == 'face' else None
+        G = lp['col'].lean_solve(Fbar, S, ni=ni, nuD=nuD, energy=lp.get('energy', True), mirror=self.cp.mirror)
+        D = (G + S / nuf[:, :, None, None]) * (1.0 - A)[:, :, None, None]
+        return dict(U0=U0, Q0=D[..., 0], Q1=D[..., 1])
 
     def contents(self, U):
         """Number crossing (leaving the source cell) per bin during dt, at all faces 0..ns:
@@ -283,6 +322,10 @@ class FaceField:
             slu = sl - (1.0 - P) * w * (sNo - dN * ds)[:, :, None]
             Ff = (A * Fup - vx * E * slu / ds
                   + (1.0 - A) * Nf[:, :, None] * w - vx * C * dN[:, :, None] * w)
+            if p['lean'] is not None:                             # full-operator lean (see _lean)
+                jj = self.jp if sgn > 0 else self.jn
+                lq = p['lean']
+                Ff = Ff + lq['Q0'][:, :, jj] + (U - lq['U0'])[:, None, None] * lq['Q1'][:, :, jj]
             Ff = np.maximum(Ff, 0.0)
             X = dt / ds * vxi * Ff
             X = np.where(X > src, src, X)                         # positivity: outflow <= content

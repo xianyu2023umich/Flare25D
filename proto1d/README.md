@@ -17,10 +17,14 @@ Python/NumPy, used to settle algorithms before writing the 2D Fortran code. Run 
 | `test_pitch.py` | Test 13 (`python test_pitch.py`): physical pitch-angle scattering (e-e + e-i), l = 1 decay rate |
 | `test_drag.py` | Test 14 (`python test_drag.py`): beam slowing-down rate vs Spitzer |
 | `test_ugks.py` | Test 15 (`python test_ugks.py`): UGKS face flux, Lorentz gas across λ/Δx = 10⁻⁴–10², positivity |
-| `efield_face.py` | E∥ as a potential step at each face, on top of the UGKS flux (`FaceField.solve`); needs `MomentumGrid(..., from_zero=True)` |
+| `efield_face.py` | E∥ as a potential step at each face, on top of the UGKS flux (`FaceField.solve`); needs `MomentumGrid(..., from_zero=True)`. `ff.lean = dict(col=..., ni=...)`: lean from the full collision operator (Test 25) |
 | `test_boltz.py` | Test 16 (`python test_boltz.py [nsteps]`): isothermal plasma in a potential (Boltzmann profile) |
 | `plot_remap_error.py` | Figure for Test 17 (`out/remap_error.png`): where the remaining error lives, by position and energy |
 | `test_momentum.py` | Test 20 (`python test_momentum.py [ncells]`): momentum-conserving e-e collisions, conductivity vs Spitzer |
+| `test_conduction.py` | Test 22 (`python test_conduction.py klam [ns] [outdir]`, env `DTDIV`, `TMAX`, `NXI`, `DLNP`, `LORENTZ`): heat flux and zero-current field vs Spitzer–Härm, collisional → nonlocal |
+| `test_spitzer0d.py` | Test 23: the Spitzer problem in one cell — σ, thermal force β, κ of the collision operator alone |
+| `Collisions.step_implicit_b` | Test 24: energy + pitch + momentum return in one implicit solve per cell (`COLL=implicit` in `test_conduction.py`; second table of `test_spitzer0d.py`) |
+| `plot_conduction.py` | Figure for Tests 22–23 → `out/conduction.png` |
 | `diag_beam_swing.py` (+ `test_beam_face_setup.py`) | Test 19 diagnostic: E∥ at every face every step, n0 = 1e9 → `out/beam_swing.npz` |
 | `test_beam_face.py` | Test 19 (`python test_beam_face.py [outdir]`): beam + return current with the face potential steps, open ends |
 | `test_tailgrid.py` | Test 18 (`python test_tailgrid.py [nsteps]`): finer energy bins in the thermal tail (`MomentumGrid(fine=...)`) |
@@ -377,6 +381,122 @@ Test 3's setup (10 Mm, ions at rest, 3×10¹⁷ cm⁻²s⁻¹ beam at 20–100 k
 - Test 19 with `hybrid` (logs `out_est/log_beam_face_hybrid*.txt`) reproduces the `lag` results: n0 = 10¹⁰ ratio 0.964 vs 0.963, drop 1.82 kV both; n0 = 10⁹ ratio 0.994 (0.970–1.067) and drop 0.20 kV, identical; energy, current, charge exact as before. The Test 19 table (run with `lag`) stands.
 - The first ~0.01 s of the hot spot is still 16–30% above the pressure estimate at the steepest flank, while the hot electrons first stream out.
 
+## Test 22: heat conduction vs Spitzer–Härm, collisional → nonlocal (`test_conduction.py`) — transport passes; two problems found
+
+Setup: T = T0 + δT cos(πs/L) between two mirror walls (= periodic box, k = π/L), T0 = 1 keV, δT/T0 = 0.05, uniform n = 1e10, ions at rest (Z = 1), 32 cells, nξ = 16, Δln p = 0.1 refined ×4 over 1–20 keV, top 30 keV. Electrons only: FaceField (zero net flux at every face) + physical e-e energy + e-e/e-i pitch, momentum-conserving e-e. Measured: amplitude of the sin(πs/L) part of the heat flux and of E∥, time-averaged over the last 30%, vs k λ_e (λ_e = √(T/m) τ_e, Braginskii τ_e). References (Z = 1): κ_SH = 3.20 nTτ/m, E = −(1 + 0.71)∇T/e.
+
+**The heat flux must be read from the face fluxes.** The energy that crosses each face in the face step (cumulative sum of each cell's energy change minus half the field work of its faces, zero at the walls) is the transported heat flux. The cell moment Σ F v ξ ε is not: with dt ≫ τ it came out negative (−20 × q_SH at dt = 55τ); with dt ≪ τ the two agree within ~1%.
+
+Results, dt ≤ 0.2 τ (`out/cond_k/`, `out/log_conduction_results.txt`):
+
+| k λ_e | 0.003 | 0.01 | 0.03 | 0.1 | 0.3 | 1 |
+|---|---|---|---|---|---|---|
+| dt / τ | 0.18 | 0.055 | 0.09 | 0.055 | 0.018 | 0.0055 |
+| q / q_SH | 0.938 | 0.904 | 0.881 | 0.731 | 0.453 | 0.196 |
+| E / E_Br | 0.905 | 0.926 | 0.917 | 0.887 | 0.796 | 0.642 |
+
+Mass and energy to ~1e-12 over the run, net face flux ~1e-28 n v_T. In the local limit the 1D values sit on **this collision operator's own** coefficients (Test 23: κ = 0.91 κ_SH, E = 0.85 E_Br); the momentum balance per cell closes (E from U 0.873 E_Br = pressure 0.583 + friction 0.287). Nonlocal suppression sets in near k λ_e ≈ 0.03 and reaches 0.2 at k λ_e = 1. (A published comparison curve is not on the figure yet: the definitions of λ in the fits differ; to be checked against the original papers.)
+
+**Problem 1 — long time steps.** With dt ≫ τ the UGKS face flux uses its built-in collisional limit, which relaxes the anisotropy with ν_D alone (no e-e momentum return, no e-e energy exchange): q/q_SH = 0.99 → 1.27 at k λ = 1e-3 (dt 0.55 → 5.5 τ), 1.20 → 2.18 at k λ = 1e-4 (dt 5.5 → 55 τ). All earlier tests had dt ≪ τ. In the chromosphere dt ≫ τ always, so this must be fixed before a stratified loop. (k λ = 1e-4 with dt = 0.55τ did not settle: cells 1000 λ wide with ν dt < 1 are in neither regime.)
+
+**Problem 2 — the collision operator's coefficients** (Test 23): κ −9%, σ +9%, thermal force β 0.46 instead of 0.71.
+
+Figure: `out/conduction.png` (`plot_conduction.py`). Earlier runs in `out/cond/` and `out/cond_dt/` printed E twice too large (projection bug, fixed); their q is right.
+
+## Test 23: the Spitzer problem in one cell (`test_spitzer0d.py`) — harness exact; operator off in β
+
+One uniform cell, Maxwellian f0, fixed drive −v ξ f0 [(x² − 3/2) ∇ln T + eE/T] (odd in ξ, so f0 keeps number and energy), stepped to steady state with the collision operator alone (implicit, so the steady state does not depend on dt). Two runs (gradient only; field only); zero flux fixes E.
+
+| operator | σ (n e² τ/m) | β | κ (n T τ/m) |
+|---|---|---|---|
+| exact Z = 1 (Spitzer–Härm / Epperlein–Haines) | 1.96 | 0.71 | 3.20 |
+| exact Lorentz gas (128/3π etc.) | 3.39 | 1.50 | 13.58 |
+| code, Lorentz (e-i deflection only) | 3.35 | 1.496 | 13.35 |
+| code, e-e + e-i, restore 'nus' (default) | 2.13 | 0.457 | 2.91 |
+| code, e-e + e-i, restore 'nuD' | 1.95 | 0.468 | 3.00 |
+| code, e-e + e-i, no momentum restore | 1.02 | 0.727 | 2.62 |
+
+The harness reproduces the Lorentz gas to 1–2%. The real operator's error is the e-e momentum return: one fixed shape gives back the right total momentum (σ close) but to the wrong speeds, and the thermal force depends on which speeds carry the friction. Cure (not done): return the momentum lost by electrons of each speed to field electrons with the speed distribution the e-e collision integral itself gives (a speed-to-speed kernel, still odd in ξ, number/energy/momentum exact).
+
+**The collision step is not dt-robust** (same test, dt = 0.5 / 5 / 50 τ):
+
+| operator | dt = 0.5 τ | 5 τ | 50 τ |
+|---|---|---|---|
+| Lorentz (one implicit pitch solve) | σ 3.35, β 1.50, κ 13.4 | same | same |
+| e-e + e-i, no momentum return | 1.02, 0.73, 2.62 | 1.09, 0.17, 1.93 | 1.14, −0.36, 0.52 |
+| e-e + e-i, momentum return 'nus' | 2.13, 0.46, 2.91 | 5.39, 0.12, 2.22 | 36.3, 0.01, 0.31 |
+
+Two causes: (1) the energy step and the pitch step are applied one after the other — with dt ≫ τ each finishes its own relaxation, and the split steady state is not that of the sum; (2) the momentum return is computed after the implicit pitch step from the momentum it removed — with dt ≫ τ that step removes nearly all the anisotropy, so the e-i friction per step is capped at the current momentum and the effective friction falls like 1/dt (σ ∝ dt). Fix: one implicit solve per cell for energy + pitch + momentum return together, (1 − dt C) F_new = F_old (the momentum return is low rank), so the steady state is C(F) = source for any dt.
+
+## Test 24: the combined implicit collision step (`Collisions.step_implicit_b`) — dt-robust, passed
+
+One backward-Euler step of the whole operator per cell, (I − Δt(E + P + M)) X = F, F_new = F + Δt(E + P + M)X in flux form. E = e-e energy relaxation (same SG coefficients as `energy_step_b`), P = pitch scattering e-e + e-i (as `pitch_step_b`), M = the e-e momentum return written as a rate (M X = −h (r·X)/(m·h): the momentum the e-e parts of E and P remove from X per second goes back with shape h). Coefficients are frozen at the start of the step, so each solve is linear: a banded LU (bandwidth n_ξ, 83 × 16 unknowns) plus one Sherman–Morrison correction for the rank-one M. The operator T is root-found per cell for exact energy, as before. Number exact (flux form), energy exact (root + convex combination), e-e momentum returned exactly.
+
+0D Spitzer problem (`out/log_spitzer0d.txt`):
+
+| step | dt = 0.5 τ | 5 τ | 50 τ |
+|---|---|---|---|
+| split (energy, pitch, return after each) | σ 2.13, β 0.46, κ 2.91 | 5.39, 0.12, 2.22 | 36.3, 0.01, 0.31 |
+| combined implicit | σ 1.736, β 0.609, κ 2.843 | same | same |
+
+The split step converges to the combined one as dt → 0 (σ 1.86 / 1.78 / 1.75 at dt = 0.15 / 0.05 / 0.015 τ; error ∝ dt), so **the combined values are this operator's true coefficients**, and the Test 23 "operator" row (and Test 20's σ = 0.92 Spitzer, dt ≈ 0.1 τ) carried splitting error. Against exact Z = 1 (1.96, 0.71, 3.20) the operator is **σ −11%, β −14%, κ −11%** — what remains is the momentum-return shape.
+
+1D conduction with the combined step (`out/cond_impl/`, `out/log_conduction_implicit.txt`):
+
+| k λ | dt / τ | q / q_SH | E / E_Br | operator's local value |
+|---|---|---|---|---|
+| 0.01 | 0.055 | 0.899 | 0.937 | 0.888 / 0.941 |
+| 0.01 | 0.55 | 0.949 | 0.958 | |
+| 0.001 | 0.55 | 0.981 | 0.954 | |
+| 0.001 | 5.5 | 1.345 | 1.107 | |
+| 0.0001 | 5.5 | 1.182 | 0.953 | |
+| 0.0001 | 55 | 2.061 | 1.361 | |
+
+With dt ≪ τ the 1D values sit on the operator's own (q 0.899 vs 0.888, E 0.937 vs 0.941). With dt ≳ τ the error that remains is the UGKS face flux (problem 1 of Test 22): its collisional limit still uses ν_D alone; it is +7% already at dt = 0.55 τ and 2× at 55 τ. Next: make the face flux's collisional limit use this same operator.
+
+## Test 25: the face flux with the full collision operator (`FaceField.lean`, `Collisions.lean_solve`; `FACE=full COLL=implicit python test_conduction.py klam`) — dt-robust, passed
+
+**Problem (Test 22, problem 1).** With dt ≳ τ most electrons crossing a face collide during the step, so the face formula, not the cell collision step, decides the heat flux. Its built-in collisional physics was pitch-angle scattering alone: the lean picked up during the step (free flight, weight E = ⟨t e^(−νt)⟩, plus collided, weight C) is −(E + C)·S = −(1 − A)·S/ν_D, with S = vξ ∂f₀/∂s (even-spread share) and A = ⟨e^(−ν_D t)⟩. That is a pitch-scattering-only gas, with no e-e energy exchange and no momentum return. q came out 1.34× at 5.5 τ and 2.06× at 55 τ, and the cell step could not repair it: whatever lean it builds is dropped at the next face (A ≈ 0).
+
+**Fix: one substitution.** Replace −S/ν_D with the steady response of the full linear operator L = E + P + M (the one in `step_implicit_b`), L⁻¹S (first-order Chapman–Enskog: L G = S):
+
+  lean = (1 − A) · L⁻¹ S,   implemented as the correction  Δ = (1 − A)[L⁻¹S + S/ν_D]  added to the existing face content.
+
+- L is built from the face plasma (the average of the two cells, ions included). S is the equal-total-energy gradient (both directions' frames averaged), so it carries the field, the thermal force and the zero-current E.
+- Δ is linear in U about the previous field, Q₀ + (U − U₀)Q₁. That costs two right-hand sides per face per step, solved once, and the per-face root-find for U is unchanged.
+- `lean_solve`: L has the isotropic Maxwellian in its null space, so it solves (δ − L)X = −S with δ = 10⁻⁷ min ν_D and keeps only the part odd in ξ (S is odd), which removes the null direction exactly. One banded LU plus Sherman–Morrison per face, about 1 ms.
+- `Collisions` was refactored: `_implicit_ops`, `_energy_coef`, `_rate` and `_band_solve` are shared by `step_implicit_b` and `lean_solve`. `step_implicit_b` still gives 1.736/0.609/2.843 to all digits.
+- The UGKS structure is unchanged: same continuous cell-to-cell gradient, same A, P and E weights and survival correction, computed once per step, same positivity limits, flux form. The well-balanced property holds: a Boltzmann profile has zero equal-total-energy gradient, so Δ = 0.
+- Limits:
+  - Pitch-only L: Δ = 0 at every dt, up to the discrete-ξ vs continuum difference. Test 15 (`Coupled._stream_rhs`) does not go through this code.
+  - dt ≫ τ: lean → L⁻¹S, plus the never-collided A·F_up.
+  - dt ≪ τ: Δ = O(ν dt) on a term that is itself O(ν dt).
+- **First version used the collided weight c_t alone** (replacing only the C term). It gave 1.14 at 55 τ: c_t approaches 1 only as 1 − 2/x, and the heat carriers have ν dt ≈ 2.5 there (c_t = 0.35, 1 − A = 0.63). The free-flight term must be included, since both come from the same flight statistics.
+
+`lean_solve` alone gives the 0D coefficients σ 1.739, β 0.609, κ 2.849 (frozen T; the time-stepped value is 1.736/0.609/2.843) and, for the Lorentz gas, 3.347/1.496/13.35.
+
+**1D conduction**, q/q_SH and E/E_Br (operator's own: 0.888, 0.941; Lorentz operator 4.17, 1.460). Logs in `out/cond_ff/`.
+
+| k λ | dt / τ | before (split, ν_D lean) | after: q/q_SH | after: E/E_Br |
+|---|---|---|---|---|
+| 0.1 | 0.055 | 0.731 | 0.720 | 0.897 |
+| 1e-2 | 0.055 | 0.904 | 0.894 | 0.935 |
+| 1e-2 | 0.55 | 0.949 | **0.888** | 0.937 |
+| 1e-3 | 0.55 | 0.981 | 0.919 | 0.934 |
+| 1e-3 | 5.5 | 1.345 | **0.892** | 0.938 |
+| 1e-4 | 5.5 | 1.182 | (0.75, not settled: 37 steps, ±7%) | |
+| 1e-4 | 55 | 2.061 | **0.890** | 0.938 |
+| Lorentz 1e-3 | 5.5 | | 4.140 | 1.446 |
+| Lorentz 1e-4 | 55 | | 4.171 | 1.457 |
+
+Number and energy are exact (energy drift ≈ 10⁻¹⁴); the net face flux is at round-off. Panel c of `out/conduction.png` shows before and after.
+
+**Still open.**
+- At dt ≈ τ (+3.5% at k λ = 1e-3, dt = 0.55 τ) the free/collided split still uses ν_D, while the lean decays under L.
+- k λ = 1e-4 at 5.5 τ (cells 1000 λ wide, ν dt ≈ 0.3 for the heat carriers) did not settle in 200 τ. The Lorentz run at k λ = 1e-2, 0.55 τ is unsteady too, as it was before the change.
+- The operator's own −11% (momentum-return shape) remains. The faces will pick up its fix automatically, since they use the same L.
+- Not yet the default anywhere: `ff.lean = dict(col=col, ni=ni)` switches it on.
+
 ## Lessons so far (1D tests + shock tests)
 1. **Exact conservation with implicit operators:** solve implicitly, then re-apply the result as a flux divergence → telescoping, round-off number conservation. Exact energy for self-collisions via a scalar root-find on the operator temperature.
 2. **Exponential fitting (Scharfetter–Gummel) is essential in p:** in the tail Δε/T reaches 10²–10³ per cell. It gives an exact discrete Jüttner equilibrium, reduces to upwind drag in the tail, and never overflows.
@@ -407,3 +527,8 @@ Test 3's setup (10 Mm, ions at rest, 3×10¹⁷ cm⁻²s⁻¹ beam at 20–100 k
 27. **A ghost that copies the neighbouring cell from the previous step can feed back on a boundary field.** With E∥ at the end face, the copy-ghost flickered every step (period 2Δt) in weak collisions and modulated the injected beam. A fixed reservoir removes the lag. Sample diagnostics at every step (or an even stride): an odd stride turned the flicker into an apparent slow swing.
 28. **Average a noisy diagnostic over time before believing it.** A conductivity read from the field at one step looked like a resolution problem (3× Spitzer at 10 cells); averaged over the last 3τ it was resolution-independent. A momentum-conserving collision operator also makes the current ring for ~12 τ, so the measurement must run longer (30 τ).
 29. **Feeding a solved field back into the reconstruction can be unstable even when it is exact in steady state.** The lagged potential step in the face slopes oscillated wherever T changed sharply between cells; iterating made it worse (gain > 1). Splitting the step into a part computed from the current state (pressure balance) and a remainder that relaxes slowly toward the solved one kept steady-state exactness and removed the oscillation. Test every reconstruction in a regime where its feedback is strong (here: sharp T gradients, not just the beam).
+30. **Measure transport by what crosses the faces, not by a cell moment.** In a scheme whose face flux carries its own collisional physics (UGKS), the cell distribution after an implicit collision step need not hold the anisotropy that did the transport. The face energy budget is the transported flux by construction.
+31. **Test the collision operator alone before blaming transport.** The 0D Spitzer problem (fixed drive, steady state, exact Lorentz-gas check) separated the operator's own coefficients from the transport scheme in minutes; the 1D runs then matched the operator, not Spitzer–Härm. Also: a projection with a stray factor 2 looked like a physics problem for an hour — check a diagnostic by an independent route (here the per-cell momentum balance).
+32. **Check every regime of the time step, not only the resolved one.** All tests up to 21 had dt ≪ τ; the asymptotic (dt ≫ τ) limit of the face flux had never been compared with the full operator, and it is 1.3–2.2 × off.
+33. **Operator splitting has a steady-state error ∝ dt, not only a transient one.** Two implicit relaxations in sequence have steady state S/(a + b + ab Δt); a correction applied after an implicit step (the momentum return) caps what one step can do and turns a rate into a ceiling (σ ∝ dt). Put every fast process in one implicit solve, with corrections written as rates; check by running the steady-state test at dt = 0.5, 5, 50 τ — the answer must not move.
+34. **In a step-integrated face flux, every piece of the flight statistics must use the same collision physics.** The free-flight lean (⟨t e^(−νt)⟩) and the collided lean (C) add up to (1 − A)/ν; replacing only one of them with the full operator leaves an error that decays as 1/(ν dt), large exactly where heat is carried. Replace ν⁻¹ in their sum: (1 − A)·L⁻¹S.

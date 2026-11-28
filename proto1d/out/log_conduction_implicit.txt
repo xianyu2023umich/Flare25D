@@ -1,0 +1,6 @@
+out/cond_impl/log_k1e-2_d10.txt:RESULT IMPLICIT klam 0.01 ns 32 nxi 16 dlnp 0.1 dt 0.055 tau: q/q_SH = 0.8985 (spread 4.8e-05, cell moment 0.8848)  E/E_Br = 0.9374 (spread 5.7e-07)   [645 s]
+out/cond_impl/log_k1e-3_d1.txt:RESULT IMPLICIT klam 0.001 ns 32 nxi 16 dlnp 0.1 dt 5.5 tau: q/q_SH = 1.3447 (spread 2.6e-03, cell moment 0.4030)  E/E_Br = 1.1066 (spread 2.2e-03)   [15 s]
+out/cond_impl/log_k1e-2_d1.txt:RESULT IMPLICIT klam 0.01 ns 32 nxi 16 dlnp 0.1 dt 0.55 tau: q/q_SH = 0.9486 (spread 8.6e-05, cell moment 0.8243)  E/E_Br = 0.9581 (spread 1.7e-06)   [153 s]
+out/cond_impl/log_k1e-4_d10.txt:RESULT IMPLICIT klam 0.0001 ns 32 nxi 16 dlnp 0.1 dt 5.5 tau: q/q_SH = 1.1821 (spread 6.9e-02, cell moment 0.8524)  E/E_Br = 0.9534 (spread 5.7e-02)   [15 s]
+out/cond_impl/log_k1e-3_d10.txt:RESULT IMPLICIT klam 0.001 ns 32 nxi 16 dlnp 0.1 dt 0.55 tau: q/q_SH = 0.9805 (spread 7.5e-04, cell moment 0.8416)  E/E_Br = 0.9544 (spread 1.5e-03)   [152 s]
+out/cond_impl/log_k1e-4_d1.txt:RESULT IMPLICIT klam 0.0001 ns 32 nxi 16 dlnp 0.1 dt 55 tau: q/q_SH = 2.0606 (spread 6.6e-07, cell moment -0.3315)  E/E_Br = 1.3605 (spread 1.0e-07)   [8 s]

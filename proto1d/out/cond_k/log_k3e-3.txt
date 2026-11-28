@@ -1,0 +1,12 @@
+k lambda = 0.003: L = 7.556e+10 cm, lambda/ds = 0.03, tau = 5.44e-02 s, dt = 0.183 tau, 546 steps to 100 tau;  grid 83 x 16, 32 cells
+  t =     9.9 tau  q/q_SH = 0.9843 (cell moment 1.1090)  E/E_Br = 0.8662  dT/dT0 = 0.9998  mass +2.2e-16  energy +2.0e-15  max|net flux|/(n vT) 1.0e-27   [18 s]
+  t =    19.8 tau  q/q_SH = 0.9401 (cell moment 0.8900)  E/E_Br = 0.9073  dT/dT0 = 0.9997  mass +0.0e+00  energy +8.4e-15  max|net flux|/(n vT) 1.3e-27   [38 s]
+  t =    29.7 tau  q/q_SH = 0.9382 (cell moment 0.8861)  E/E_Br = 0.9056  dT/dT0 = 0.9995  mass +0.0e+00  energy +1.7e-14  max|net flux|/(n vT) 1.3e-27   [57 s]
+  t =    39.6 tau  q/q_SH = 0.9385 (cell moment 0.8873)  E/E_Br = 0.9054  dT/dT0 = 0.9993  mass -3.3e-16  energy +2.6e-14  max|net flux|/(n vT) 8.3e-28   [76 s]
+  t =    49.5 tau  q/q_SH = 0.9385 (cell moment 0.8873)  E/E_Br = 0.9054  dT/dT0 = 0.9991  mass -2.2e-16  energy +3.4e-14  max|net flux|/(n vT) 1.1e-27   [94 s]
+  t =    59.4 tau  q/q_SH = 0.9384 (cell moment 0.8872)  E/E_Br = 0.9054  dT/dT0 = 0.9990  mass -3.3e-16  energy +4.2e-14  max|net flux|/(n vT) 1.2e-27   [113 s]
+  t =    69.3 tau  q/q_SH = 0.9384 (cell moment 0.8872)  E/E_Br = 0.9054  dT/dT0 = 0.9988  mass -2.2e-16  energy +5.2e-14  max|net flux|/(n vT) 1.2e-27   [133 s]
+  t =    79.2 tau  q/q_SH = 0.9384 (cell moment 0.8872)  E/E_Br = 0.9054  dT/dT0 = 0.9986  mass -3.3e-16  energy +6.1e-14  max|net flux|/(n vT) 8.5e-28   [153 s]
+  t =    89.1 tau  q/q_SH = 0.9384 (cell moment 0.8872)  E/E_Br = 0.9054  dT/dT0 = 0.9984  mass -3.3e-16  energy +7.0e-14  max|net flux|/(n vT) 9.1e-28   [173 s]
+  t =    99.0 tau  q/q_SH = 0.9384 (cell moment 0.8872)  E/E_Br = 0.9054  dT/dT0 = 0.9982  mass -2.2e-16  energy +8.0e-14  max|net flux|/(n vT) 1.0e-27   [194 s]
+RESULT klam 0.003 ns 32 nxi 16 dlnp 0.1 dt 0.183 tau: q/q_SH = 0.9384 (spread 3.4e-05, cell moment 0.8872)  E/E_Br = 0.9054 (spread 6.1e-06)   [196 s]

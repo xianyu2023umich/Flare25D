@@ -525,3 +525,176 @@ class Collisions:
     def step_b(self, F, dt):
         F1, T = self.energy_step_b(F, dt)
         return self.pitch_step_b(F1, dt, T), T
+
+    # ---------- combined implicit step: energy + pitch + momentum return in one solve (Test 24) ----------
+    def _implicit_ops(self, F, ni=None, nuD=None, energy=True):
+        """Frozen pieces of the linear collision operator L = E + P + M per cell (see step_implicit_b):
+        pitch coefficients, e-e share, momentum weights, return shape h and the pitch part of r.
+        nuD: override of the deflection rate (ns, K) (Lorentz gas); energy=False drops E."""
+        g = self.g
+        ns, K, J = F.shape
+        N = F.sum(2)
+        n = N.sum(1)
+        W0 = np.einsum('ikj,k->i', F, g.eps)
+        Tnu = np.maximum(2.0 / 3.0 * W0 / n, 1e-6)
+        if nuD is None:
+            nuD = self.nuD_cells(F, None, ni)
+            frac = (np.clip(self.nuD_cells(F, None, None) / np.maximum(nuD, 1e-300), 0.0, 1.0) if ni is not None
+                    else np.ones((ns, K)))
+        else:
+            frac = np.ones((ns, K))
+        c = 0.5 * nuD[:, :, None] * self.xfac[None, None, :]
+        o = dict(ns=ns, K=K, J=J, n=n, W0=W0, Tnu=Tnu, nuD=nuD, energy=energy,
+                 pa=c / g.dxi[None, None, :-1], pb=c / g.dxi[None, None, 1:])   # (ns, K, J-1)
+        m = self.pk[:, None] * g.xi1[None, :]                              # momentum weights m_kj = p_k xi_j
+        o['dmk'] = m[1:] - m[:-1]
+        dmj = m[:, 1:] - m[:, :-1]
+        o['use_m'] = self.momentum
+        if self.momentum:
+            ef, G = chandra(g.v[None, :] / np.sqrt(2.0 * Tnu[:, None] * KEV / ME))
+            w = (ef - G) / (self.pk[None, :]**2 * g.v[None, :])
+            if self.mshape == 'nus':
+                w = w * 2.0 * (g.v[None, :]**2 / (2.0 * Tnu[:, None] * KEV / ME)) * G / np.maximum(ef - G, 1e-300)
+            o['h'] = (w * g.v[None, :] * N)[:, :, None] * (g.xi1 * g.dxi)[None, None, :]
+            o['mh'] = np.einsum('ikj,kj->i', o['h'], m)
+        rP = np.zeros((ns, K, J))                                          # pitch part of r
+        rP[:, :, :-1] += frac[:, :, None] * o['pa'] * dmj[None]
+        rP[:, :, 1:] -= frac[:, :, None] * o['pb'] * dmj[None]
+        o['rP'] = rP
+        return o
+
+    def _energy_coef(self, o, T):
+        """SG energy-flux coefficients (Ae, Be), each (ns, K-1), at operator temperature T (ns,)."""
+        g = self.g
+        if not o['energy']:
+            z = np.zeros((o['ns'], o['K'] - 1))
+            return z, z
+        D = self.D_ee(o['n'][:, None], o['Tnu'][:, None], T[:, None], self.vf[None, :], self.gf[None, :])
+        coef = self.pf[None, :]**2 * D / self.dpc[None, :]
+        x = g.xgap(T)
+        return coef * bern(x) / g.Vp[None, :-1], coef * bern(-x) / g.Vp[None, 1:]
+
+    def _rate(self, o, i, X, Ae, Be):
+        """(E + P) X for cell i (flux form), X (K, J)."""
+        out = np.zeros_like(X)
+        Phi = Ae[i][:, None] * X[:-1] - Be[i][:, None] * X[1:]
+        out[:-1] -= Phi; out[1:] += Phi
+        Ph = o['pa'][i] * X[:, :-1] - o['pb'][i] * X[:, 1:]
+        out[:, :-1] -= Ph; out[:, 1:] += Ph
+        return out
+
+    def _band_solve(self, o, i, dt, Ae, Be, B):
+        """Solve (I - dt (E + P + M)) X = B for cell i; B (K*J, nr). Banded LU (bandwidth J) plus
+        Sherman-Morrison for the rank-one M. Returns X (K*J, nr) and r (K*J) (M X = -h (r.X)/mh)."""
+        from scipy.linalg import solve_banded
+        K, J = o['K'], o['J']
+        pa, pb = o['pa'][i], o['pb'][i]
+        ab = np.zeros((2 * J + 1, K * J))
+        dia = np.ones((K, J))
+        dia[:-1] += dt * Ae[i][:, None]; dia[1:] += dt * Be[i][:, None]
+        dia[:, :-1] += dt * pa; dia[:, 1:] += dt * pb
+        ab[J] = dia.ravel()
+        # energy neighbours: A[(k,j),(k+1,j)] = -dt Be_k ; A[(k+1,j),(k,j)] = -dt Ae_k   (offset +-J)
+        up_e = np.zeros((K, J)); up_e[1:] = -dt * Be[i][:, None]
+        lo_e = np.zeros((K, J)); lo_e[:-1] = -dt * Ae[i][:, None]
+        ab[0] = up_e.ravel(); ab[2 * J] = lo_e.ravel()
+        # pitch neighbours: A[(k,j),(k,j+1)] = -dt pb ; A[(k,j+1),(k,j)] = -dt pa   (offset +-1)
+        up_p = np.zeros((K, J)); up_p[:, 1:] = -dt * pb
+        lo_p = np.zeros((K, J)); lo_p[:, :-1] = -dt * pa
+        ab[J - 1] = up_p.ravel(); ab[J + 1] = lo_p.ravel()
+        if not o['use_m']:
+            return solve_banded((J, J), ab, B), None
+        r = o['rP'][i].copy()                                              # r.X: e-e momentum rate of (E + P) X
+        r[:-1] += Ae[i][:, None] * o['dmk']; r[1:] -= Be[i][:, None] * o['dmk']
+        rv = r.ravel()
+        u = dt * o['h'][i].ravel() / o['mh'][i]                            # A = A0 + u r^T
+        YZ = solve_banded((J, J), ab, np.column_stack([B, u]))
+        Y, z = YZ[:, :-1], YZ[:, -1]
+        return Y - np.outer(z, rv @ Y) / (1.0 + rv @ z), rv
+
+    def lean_solve(self, F, S, ni=None, nuD=None, energy=True, mirror=None):
+        """Steady response of the linear collision operator to an odd drive:  G = L^{-1} S  per cell,
+        L = E + P + M frozen at each cell's own temperature (Chapman-Enskog first order: L G = S).
+        F, S (nc, K, J); S may carry extra right-hand sides as (nc, K, J, nr).
+        L has the isotropic Maxwellian in its null space, so (delta - L) X = -S is solved with a tiny
+        delta (1e-7 of the smallest nu_D), and the result is projected on its odd part (mirror: xi index
+        map), which removes the null direction exactly (S is odd).
+        Used by the UGKS face flux: its collided lean in the collisional limit is this G."""
+        o = self._implicit_ops(F, ni, nuD, energy)
+        K, J = o['K'], o['J']
+        Ae, Be = self._energy_coef(o, o['Tnu'])
+        S4 = S if S.ndim == 4 else S[..., None]
+        G = np.zeros_like(S4)
+        for i in range(o['ns']):
+            if not np.any(S4[i]):
+                continue
+            dtb = 1e7 / np.min(o['nuD'][i])
+            X, _ = self._band_solve(o, i, dtb, Ae, Be, -dtb * S4[i].reshape(K * J, -1))
+            G[i] = X.reshape(K, J, -1)
+        if mirror is not None:
+            G = 0.5 * (G - G[:, :, mirror])
+        return G if S.ndim == 4 else G[..., 0]
+
+    def step_implicit_b(self, F, dt, ni=None, tol=1e-15, maxit=60):
+        """One backward-Euler step of the whole electron collision operator per cell:
+            (I - dt (E + P + M)) X = F,      F_new = F + dt (E + P + M) X   (flux form: number exact)
+        E: e-e energy relaxation (SG, as energy_step_b) in every xi column, operator temperature T;
+        P: pitch-angle scattering (e-e + e-i if ni is given), as pitch_step_b;
+        M: the e-e momentum return written as a RATE: M X = -h (r.X)/(m.h), where r.X is the momentum
+           change rate the e-e parts of E and P give X, h the return shape (as _restore), m_kj = p_k xi_j.
+        Coefficients (field n, T, nu_D, e-e share, h) are frozen at the start of the step, so each solve is
+        linear: a banded (bandwidth nxi) LU plus one Sherman-Morrison correction for the rank-one M. The
+        operator T is found per cell (bracket + Illinois + convex combination) so energy is exact.
+        Steady state: (E + P + M) F = source exactly, for any dt (the split steps are exact only for dt << tau).
+        Returns (F_new, T_operator)."""
+        g = self.g
+        o = self._implicit_ops(F, ni)
+        ns, K, J = o['ns'], o['K'], o['J']
+        W0, Tnu = o['W0'], o['Tnu']
+
+        def solve(T):
+            Ae, Be = self._energy_coef(o, T)
+            Fn = np.empty_like(F)
+            for i in range(ns):
+                X, rv = self._band_solve(o, i, dt, Ae, Be, F[i].reshape(K * J, 1))
+                X = X[:, 0]
+                MX = -o['h'][i] * (rv @ X) / o['mh'][i] if rv is not None else 0.0
+                X = X.reshape(K, J)
+                Fn[i] = F[i] + dt * (self._rate(o, i, X, Ae, Be) + MX)
+            return Fn
+
+        def resid(T):
+            Fn = solve(T)
+            return (np.einsum('ikj,k->i', Fn, g.eps) - W0) / W0, Fn
+
+        Ta, Tb = Tnu * 0.9, Tnu * 1.1
+        ra, Fa = resid(Ta); rb, Fb = resid(Tb)
+        for _ in range(60):
+            lo_bad, hi_bad = ra > 0, rb < 0
+            if not (lo_bad.any() or hi_bad.any()):
+                break
+            Ta = np.where(lo_bad, Ta * 0.5, Ta); Tb = np.where(hi_bad, Tb * 2.0, Tb)
+            ra2, Fa2 = resid(Ta); rb2, Fb2 = resid(Tb)
+            ra = np.where(lo_bad, ra2, ra); rb = np.where(hi_bad, rb2, rb)
+            Fa = np.where(lo_bad[:, None, None], Fa2, Fa); Fb = np.where(hi_bad[:, None, None], Fb2, Fb)
+        wa, wb = ra.copy(), rb.copy()
+        side = np.zeros_like(Tnu)
+        for _ in range(maxit):
+            if np.max(np.minimum(-ra, rb)) < tol or np.max(Tb - Ta) < 1e-14 * np.max(Tb):
+                break
+            Tn = (Ta * wb - Tb * wa) / np.where(wb != wa, wb - wa, 1.0)
+            Tn = np.where((Tn <= Ta) | (Tn >= Tb), 0.5 * (Ta + Tb), Tn)
+            rn, Fnn = resid(Tn)
+            up = rn > 0
+            wa = np.where(up & (side == -1), 0.5 * wa, wa)
+            wb = np.where(~up & (side == 1), 0.5 * wb, wb)
+            Tb = np.where(up, Tn, Tb); rb = np.where(up, rn, rb); wb = np.where(up, rn, wb)
+            Ta = np.where(~up, Tn, Ta); ra = np.where(~up, rn, ra); wa = np.where(~up, rn, wa)
+            Fb = np.where(up[:, None, None], Fnn, Fb); Fa = np.where(~up[:, None, None], Fnn, Fa)
+            side = np.where(up, -1, 1)
+        lam = np.clip(np.where(rb > ra, -ra / np.where(rb > ra, rb - ra, 1.0), 0.0), 0.0, 1.0)
+        Fn = (1 - lam)[:, None, None] * Fa + lam[:, None, None] * Fb
+        T1 = (1 - lam) * Ta + lam * Tb
+        r1 = (np.einsum('ikj,k->i', Fn, g.eps) - W0) / W0
+        self.max_resid = max(getattr(self, 'max_resid', 0.0), float(np.max(np.abs(r1))))
+        return Fn, T1
