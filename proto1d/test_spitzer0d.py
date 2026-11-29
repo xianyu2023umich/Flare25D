@@ -11,7 +11,8 @@ Two runs (g only; a only) give the linear response; zero electron flux sets the 
 Reference (Z = 1): Spitzer-Harm / Epperlein-Haines: sigma = 1.96 n e^2 tau / m, beta = 0.71, kappa = 3.20 n T tau / m.
 Lorentz gas (e-i deflection only, exact): sigma = 3.39 (32/(3 pi)), beta = 1.5, kappa = 13.58 (128/(3 pi)).
 Second table: the same at dt = 0.5, 5, 50 tau, split steps (energy_step_b + pitch_step_b, momentum
-returned after each) vs the combined implicit step (Collisions.step_implicit_b, Test 24).
+returned after each) vs the combined implicit step (Collisions.step_implicit_b, Test 24), with the fixed
+return shape ('nus') and with the exact field-particle kernel ('kernel', Test 26).
 Usage: python test_spitzer0d.py
 """
 import numpy as np
@@ -66,11 +67,13 @@ print(f"{'operator':>34} {'sigma':>7} {'beta':>7} {'kappa':>7} {'conv':>8}")
 for label, model, kw in [('Lorentz (e-i deflection only)', 'lorentz', {}),
                          ('e-e + e-i, momentum restore nus', 'full', dict(momentum=True, mshape='nus')),
                          ('e-e + e-i, momentum restore nuD', 'full', dict(momentum=True, mshape='nuD')),
+                         ('e-e + e-i, field-particle kernel', 'implicit', dict(momentum=True, mshape='kernel')),
                          ('e-e + e-i, no momentum restore', 'full', dict(momentum=False))]:
     s, b, k, c = run(g, model, **kw)
     print(f'{label:>34} {s:7.3f} {b:7.3f} {k:7.3f} {c:8.1e}', flush=True)
-print(f"\n{'operator (restore nus)':>34} {'dt/tau':>7} {'sigma':>7} {'beta':>7} {'kappa':>7} {'conv':>8}")
-for label, model in [('split steps (energy, pitch, return)', 'full'), ('combined implicit step', 'implicit')]:
+print(f"\n{'operator':>34} {'dt/tau':>7} {'sigma':>7} {'beta':>7} {'kappa':>7} {'conv':>8}")
+for label, model, ms in [('split steps, nus shape', 'full', 'nus'), ('combined implicit, nus shape', 'implicit', 'nus'),
+                         ('combined implicit, kernel', 'implicit', 'kernel')]:
     for dtt, nt in [(0.5, 600), (5.0, 3000), (50.0, 20000)]:
-        s, b, k, c = run(g, model, dt_tau=dtt, ntau=nt, momentum=True, mshape='nus')
+        s, b, k, c = run(g, model, dt_tau=dtt, ntau=nt, momentum=True, mshape=ms)
         print(f'{label:>34} {dtt:7.1f} {s:7.3f} {b:7.3f} {k:7.3f} {c:8.1e}', flush=True)

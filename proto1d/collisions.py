@@ -321,7 +321,7 @@ class Collisions:
         Te = np.maximum(2.0 / 3.0 * np.einsum('ik,k->i', N, g.eps) / n, 1e-6)
         ef, G = chandra(g.v[None, :] / np.sqrt(2.0 * Te[:, None] * KEV / ME))
         w = (ef - G) / (self.pk[None, :]**2 * g.v[None, :])                # nu_D^ee shape (per unit n A)
-        if self.mshape == 'nus':
+        if self.mshape in ('nus', 'kernel'):            # kernel: h only carries the rank-one momentum fix (split steps: nus)
             w = w * 2.0 * (g.v[None, :]**2 / (2.0 * Te[:, None] * KEV / ME)) * G / np.maximum(ef - G, 1e-300)
         h = (w * g.v[None, :] * N)[:, :, None] * (g.xi1 * g.dxi)[None, None, :]
         Ph = np.einsum('ikj,k,j->i', h, self.pk, g.xi1)
@@ -553,15 +553,146 @@ class Collisions:
         if self.momentum:
             ef, G = chandra(g.v[None, :] / np.sqrt(2.0 * Tnu[:, None] * KEV / ME))
             w = (ef - G) / (self.pk[None, :]**2 * g.v[None, :])
-            if self.mshape == 'nus':
+            if self.mshape in ('nus', 'kernel'):            # kernel: h only carries the rank-one momentum fix (split steps: nus)
                 w = w * 2.0 * (g.v[None, :]**2 / (2.0 * Tnu[:, None] * KEV / ME)) * G / np.maximum(ef - G, 1e-300)
             o['h'] = (w * g.v[None, :] * N)[:, :, None] * (g.xi1 * g.dxi)[None, None, :]
             o['mh'] = np.einsum('ikj,kj->i', o['h'], m)
+            if self.mshape == 'kernel':
+                o['kern'] = self._field_kernel(N, Tnu, m, o['h'], o['mh'])
         rP = np.zeros((ns, K, J))                                          # pitch part of r
         rP[:, :, :-1] += frac[:, :, None] * o['pa'] * dmj[None]
         rP[:, :, 1:] -= frac[:, :, None] * o['pb'] * dmj[None]
         o['rP'] = rP
         return o
+
+    def _field_kernel(self, N, Tnu, m, h, mh):
+        """Field-particle part of the linearised e-e operator for the odd (l = 1) part, mshape='kernel'.
+        Linearising C_ee around the Maxwellian f_M: C_ee(f) = C(f1, f_M) [test part: E + P, as built]
+        + C(f_M, f1) [field part: how the background electrons answer f1]. With the Rosenbluth
+        potentials (H1, G1) of f1, the field part is exactly
+            C(f_M, f1) = Gam f_M [4 pi f1 - H1 / vt^2 + (2 / vt^4) v_i v_j d_i d_j G1],
+        Gam = 4 pi e^4 lnL / m^2, vt^2 = 2T/m. For f1 = F(v) xi:
+            H1 = (8 pi/3) (I3/v^2 + v J0) xi,   v_i v_j d_ij G1 = v^2 g'' xi = (8 pi/5) (I5/v^2 + v^3 J0) xi,
+            I_n = int_0^v F v'^n dv',  J0 = int_v^inf F dv'.
+        So the momentum an electron at speed v' loses to e-e collisions comes back at speed v with the
+        kernel K(v, v') that the collision integral itself prescribes (not a fixed shape).
+        Discrete form, per cell: a_k = sum_j X_kj xi_j is the l = 1 content of speed bin k
+        (int_bin F v^n dv = (3/4pi) a_k v_k^(n-2)); the returned content is
+            R_kj = Gam N_k (xi_j dxi_j / 2) [12 pi a_k / Vv_k - (8 pi/3)(I3_k/v_k^2 + v_k J0_k)/vt^2
+                                             + (16 pi/5)(I5_k/v_k^2 + v_k^3 J0_k)/vt^4]       (f_M = N_k / Vv_k)
+        The cumulative integrals are extra unknowns with one-step recurrences (midpoint in the own bin):
+            I3_k = I3_{k-1} + (3/4pi)(a_{k-1} v_{k-1} + a_k v_k)/2,  I5 likewise with v^3,
+            J0_k = J0_{k+1} + (3/4pi)(a_{k+1}/v_{k+1}^2 + a_k/v_k^2)/2,
+        so the whole operator stays sparse (see _kernel_solve). The momentum the kernel returns matches the
+        test part's e-e loss to 4e-4 on the grid; a rank-one term through the old shape h removes the rest:
+            M X = R - h (r.X + m.R) / mh   (total e-e momentum change exactly zero).
+        Returns per-cell coefficients: kx (ns, K) of a_k, k3, k5, kj (ns, K) of I3, I5, J0, and the
+        geometry (v, Vv, w_j = xi_j dxi_j / 2)."""
+        g = self.g
+        v = g.v
+        ve = vel(g.pe)
+        Vv = 4.0 * np.pi / 3.0 * (ve[1:]**3 - ve[:-1]**3)                 # velocity-space volume of a speed bin
+        Gam = 4.0 * np.pi * QE**4 * self.lnL / ME**2
+        vt2 = (2.0 * Tnu * KEV / ME)[:, None]
+        GN = Gam * N                                                       # (ns, K)
+        return dict(kx=GN * 12.0 * np.pi / Vv[None, :],
+                    k3=GN * (-(8.0 * np.pi / 3.0) / vt2 / v[None, :]**2),
+                    k5=GN * ((16.0 * np.pi / 5.0) / vt2**2 / v[None, :]**2),
+                    kj=GN * (-(8.0 * np.pi / 3.0) * v[None, :] / vt2 + (16.0 * np.pi / 5.0) * v[None, :]**3 / vt2**2),
+                    wj=0.5 * g.xi1 * g.dxi)
+
+    def _kernel_solve(self, o, i, dt, Ae, Be, B, r):
+        """mshape='kernel': solve (I - dt (E + P + M)) X = B for cell i with the field-particle kernel.
+        Unknowns [X (K*J), I3 (K), I5 (K), J0 (K)], ordered per speed bin -> banded LU (equilibrated) + Sherman-Morrison for the
+        rank-one momentum fix. Returns X (K*J, nr) and M X (K*J, nr)."""
+        from scipy.linalg import solve_banded
+        g, K, J = self.g, o['K'], o['J']
+        kn = o['kern']
+        v, xi, wj = g.v, g.xi1, kn['wj']
+        KJ = K * J
+        n = KJ + 3 * K
+        ix = lambda k, j: k * J + j
+        kk, jj = np.meshgrid(np.arange(K), np.arange(J), indexing='ij')
+        rows, cols, vals = [], [], []
+        def add(rw, cl, vl):
+            rw, cl, vl = np.broadcast_arrays(rw, cl, vl)
+            rows.append(rw.ravel()); cols.append(cl.ravel()); vals.append(vl.ravel())
+        # I - dt (E + P)
+        pa, pb = o['pa'][i], o['pb'][i]
+        dia = np.ones((K, J))
+        dia[:-1] += dt * Ae[i][:, None]; dia[1:] += dt * Be[i][:, None]
+        dia[:, :-1] += dt * pa; dia[:, 1:] += dt * pb
+        add(ix(kk, jj), ix(kk, jj), dia)
+        add(ix(kk[:-1], jj[:-1]), ix(kk[1:], jj[1:]), -dt * np.repeat(Be[i][:, None], J, 1))
+        add(ix(kk[1:], jj[1:]), ix(kk[:-1], jj[:-1]), -dt * np.repeat(Ae[i][:, None], J, 1))
+        add(ix(kk[:, :-1], jj[:, :-1]), ix(kk[:, 1:], jj[:, 1:]), -dt * pb)
+        add(ix(kk[:, 1:], jj[:, 1:]), ix(kk[:, :-1], jj[:, :-1]), -dt * pa)
+        # field part R: local (a_k) within each speed bin, and the three cumulative unknowns
+        k3d = np.arange(K)[:, None, None]
+        add(ix(k3d, jj[0][None, :, None]), ix(k3d, jj[0][None, None, :]),
+            -dt * kn['kx'][i][:, None, None] * wj[None, :, None] * xi[None, None, :])
+        for off, coef in ((0, kn['k3']), (K, kn['k5']), (2 * K, kn['kj'])):
+            add(ix(kk, jj), KJ + off + kk, -dt * coef[i][:, None] * wj[None, :])
+        # recurrences (rows KJ + ...): I3_k - I3_{k-1} - c (a_{k-1} v_{k-1} + a_k v_k)/2 = 0, etc.
+        c = 3.0 / (4.0 * np.pi)
+        ks = np.arange(K)
+        for off, pw in ((0, 1), (K, 3)):
+            add(KJ + off + ks, KJ + off + ks, 1.0)
+            add(KJ + off + ks[1:], KJ + off + ks[:-1], -1.0)
+            add(KJ + off + kk, ix(kk, jj), -0.5 * c * v[:, None]**pw * xi[None, :])
+            add(KJ + off + kk[1:], ix(kk[:-1], jj[:-1]), -0.5 * c * v[:-1, None]**pw * xi[None, :])
+        add(KJ + 2 * K + ks, KJ + 2 * K + ks, 1.0)
+        add(KJ + 2 * K + ks[:-1], KJ + 2 * K + ks[1:], -1.0)
+        add(KJ + 2 * K + kk, ix(kk, jj), -0.5 * c / v[:, None]**2 * xi[None, :])
+        add(KJ + 2 * K + kk[:-1], ix(kk[1:], jj[1:]), -0.5 * c / v[1:, None]**2 * xi[None, :])
+        # banded order: per speed bin [X_k0 .. X_k,J-1, I3_k, I5_k, J0_k]  (kl = 2J+3, ku = J+3)
+        Jb = J + 3
+        perm = np.concatenate([(np.arange(KJ) // J) * Jb + np.arange(KJ) % J,
+                               np.arange(K) * Jb + J, np.arange(K) * Jb + J + 1, np.arange(K) * Jb + J + 2])
+        R_, C_, V_ = perm[np.concatenate(rows)], perm[np.concatenate(cols)], np.concatenate(vals)
+        kl, ku = int(np.max(R_ - C_)), int(np.max(C_ - R_))                # ~ 2J+3, J+3
+        nb = kl + ku + 1
+        ab = np.bincount((ku + R_ - C_) * n + C_, V_, minlength=nb * n).reshape(nb, n)   # LAPACK band storage
+        # equilibrate rows, then columns (the recurrence rows are O(1), the X rows O(dt nu));
+        # band entry ab[d, c] is A[c + d - ku, c]
+        rmax = np.zeros(n)
+        for d in range(nb):
+            lo, hi = max(0, ku - d), min(n, n + ku - d)                   # columns c with a valid row
+            np.maximum(rmax[lo + d - ku:hi + d - ku], abs(ab[d, lo:hi]), out=rmax[lo + d - ku:hi + d - ku])
+        dr = 1.0 / rmax
+        for d in range(nb):
+            lo, hi = max(0, ku - d), min(n, n + ku - d)
+            ab[d, lo:hi] *= dr[lo + d - ku:hi + d - ku]
+        dc = 1.0 / abs(ab).max(0)
+        ab *= dc[None, :]
+        class _LU:                                                     # solves the original (unpermuted) system
+            @staticmethod
+            def solve(b):
+                b2 = b.reshape(n, -1)
+                bp = np.empty_like(b2); bp[perm] = b2
+                xp = dc[:, None] * solve_banded((kl, ku), ab, dr[:, None] * bp, check_finite=False)
+                return xp[perm].reshape(b.shape)
+        lu = _LU
+        # R as a linear map of the extended unknowns, and m.R
+        m = (self.pk[:, None] * xi[None, :]).ravel()
+        mw = (self.pk[:, None] * xi[None, :] * wj[None, :]).sum(1)          # sum_j m_kj w_j per speed bin
+        qR = np.zeros(n)
+        qR[:KJ] = (mw * kn['kx'][i])[:, None].repeat(J, 1).ravel() * np.tile(xi, K)
+        qR[KJ:KJ + K] = mw * kn['k3'][i]; qR[KJ + K:KJ + 2 * K] = mw * kn['k5'][i]; qR[KJ + 2 * K:] = mw * kn['kj'][i]
+        q = qR.copy(); q[:KJ] += r
+        hn = np.zeros(n); hn[:KJ] = o['h'][i].ravel() / o['mh'][i]
+        Bx = np.zeros((n, B.shape[1])); Bx[:KJ] = B
+        yz = lu.solve(np.column_stack([Bx, dt * hn]))                     # one factorisation
+        y, z = yz[:, :-1], yz[:, -1]
+        Z = y - np.outer(z, q @ y) / (1.0 + q @ z)
+        # M X = R - hn (r.X + m.R)
+        Rx = np.zeros((KJ, B.shape[1]))
+        aX = (Z[:KJ].reshape(K, J, -1) * xi[None, :, None]).sum(1)          # (K, nr)
+        Rk = (kn['kx'][i][:, None] * aX + kn['k3'][i][:, None] * Z[KJ:KJ + K] + kn['k5'][i][:, None] * Z[KJ + K:KJ + 2 * K]
+              + kn['kj'][i][:, None] * Z[KJ + 2 * K:])
+        Rx = (Rk[:, None, :] * wj[None, :, None]).reshape(KJ, -1)
+        MX = Rx - np.outer(hn[:KJ], q @ Z)
+        return Z[:KJ], MX
 
     def _energy_coef(self, o, T):
         """SG energy-flux coefficients (Ae, Be), each (ns, K-1), at operator temperature T (ns,)."""
@@ -585,7 +716,8 @@ class Collisions:
 
     def _band_solve(self, o, i, dt, Ae, Be, B):
         """Solve (I - dt (E + P + M)) X = B for cell i; B (K*J, nr). Banded LU (bandwidth J) plus
-        Sherman-Morrison for the rank-one M. Returns X (K*J, nr) and r (K*J) (M X = -h (r.X)/mh)."""
+        Sherman-Morrison for the rank-one M (fixed return shape); mshape='kernel' goes to _kernel_solve.
+        Returns X (K*J, nr) and M X (K*J, nr)."""
         from scipy.linalg import solve_banded
         K, J = o['K'], o['J']
         pa, pb = o['pa'][i], o['pb'][i]
@@ -603,14 +735,17 @@ class Collisions:
         lo_p = np.zeros((K, J)); lo_p[:, :-1] = -dt * pa
         ab[J - 1] = up_p.ravel(); ab[J + 1] = lo_p.ravel()
         if not o['use_m']:
-            return solve_banded((J, J), ab, B), None
+            return solve_banded((J, J), ab, B), np.zeros_like(B)
         r = o['rP'][i].copy()                                              # r.X: e-e momentum rate of (E + P) X
         r[:-1] += Ae[i][:, None] * o['dmk']; r[1:] -= Be[i][:, None] * o['dmk']
         rv = r.ravel()
-        u = dt * o['h'][i].ravel() / o['mh'][i]                            # A = A0 + u r^T
-        YZ = solve_banded((J, J), ab, np.column_stack([B, u]))
+        if self.mshape == 'kernel':
+            return self._kernel_solve(o, i, dt, Ae, Be, B, rv)
+        hn = o['h'][i].ravel() / o['mh'][i]                                # M X = -h (r.X)/mh (rank one)
+        YZ = solve_banded((J, J), ab, np.column_stack([B, dt * hn]))       # A = A0 + dt hn r^T
         Y, z = YZ[:, :-1], YZ[:, -1]
-        return Y - np.outer(z, rv @ Y) / (1.0 + rv @ z), rv
+        X = Y - np.outer(z, rv @ Y) / (1.0 + rv @ z)
+        return X, -np.outer(hn, rv @ X)
 
     def lean_solve(self, F, S, ni=None, nuD=None, energy=True, mirror=None):
         """Steady response of the linear collision operator to an odd drive:  G = L^{-1} S  per cell,
@@ -656,10 +791,8 @@ class Collisions:
             Ae, Be = self._energy_coef(o, T)
             Fn = np.empty_like(F)
             for i in range(ns):
-                X, rv = self._band_solve(o, i, dt, Ae, Be, F[i].reshape(K * J, 1))
-                X = X[:, 0]
-                MX = -o['h'][i] * (rv @ X) / o['mh'][i] if rv is not None else 0.0
-                X = X.reshape(K, J)
+                X, MX = self._band_solve(o, i, dt, Ae, Be, F[i].reshape(K * J, 1))
+                X, MX = X[:, 0].reshape(K, J), MX[:, 0].reshape(K, J)
                 Fn[i] = F[i] + dt * (self._rate(o, i, X, Ae, Be) + MX)
             return Fn
 

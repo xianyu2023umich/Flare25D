@@ -24,6 +24,7 @@ Python/NumPy, used to settle algorithms before writing the 2D Fortran code. Run 
 | `test_conduction.py` | Test 22 (`python test_conduction.py klam [ns] [outdir]`, env `DTDIV`, `TMAX`, `NXI`, `DLNP`, `LORENTZ`): heat flux and zero-current field vs Spitzer–Härm, collisional → nonlocal |
 | `test_spitzer0d.py` | Test 23: the Spitzer problem in one cell — σ, thermal force β, κ of the collision operator alone |
 | `Collisions.step_implicit_b` | Test 24: energy + pitch + momentum return in one implicit solve per cell (`COLL=implicit` in `test_conduction.py`; second table of `test_spitzer0d.py`) |
+| `Collisions(mshape='kernel')` | Test 26: exact linearised field-particle e-e term (Rosenbluth potentials as running integrals I₃, I₅, J₀), solved in an augmented banded system; κ 3.144, β 0.702 in 0D (`MSHAPE=kernel` in `test_conduction.py`) |
 | `plot_conduction.py` | Figure for Tests 22–23 → `out/conduction.png` |
 | `diag_beam_swing.py` (+ `test_beam_face_setup.py`) | Test 19 diagnostic: E∥ at every face every step, n0 = 1e9 → `out/beam_swing.npz` |
 | `test_beam_face.py` | Test 19 (`python test_beam_face.py [outdir]`): beam + return current with the face potential steps, open ends |
@@ -497,6 +498,54 @@ Number and energy are exact (energy drift ≈ 10⁻¹⁴); the net face flux is 
 - The operator's own −11% (momentum-return shape) remains. The faces will pick up its fix automatically, since they use the same L.
 - Not yet the default anywhere: `ff.lean = dict(col=col, ni=ni)` switches it on.
 
+## Test 26: exact field-particle e-e kernel (`Collisions(mshape='kernel')`; `MSHAPE=kernel FACE=full COLL=implicit python test_conduction.py klam`) — passed
+
+**Problem.** The collision operator itself was 11% low in κ (2.84 vs 3.20) and β was 0.61 vs 0.71. The cause was the momentum given back by e-e collisions. When a fast electron is slowed by thermal electrons, the thermal electrons pick up its momentum. The old model returned that momentum with a fixed shape h ∝ ν_s v f_M ξ ("nus" shape): the right total, but spread over speeds in an assumed way. The true spread depends on f₁ itself: who loses the momentum decides who gets it.
+
+**Fix: the exact linearised field-particle term.** For a small anisotropy f₁ on a Maxwellian background, the e-e operator has two parts. The test-particle part (f₁ scattered and slowed by f_M) was already exact. The field-particle part (f_M reacting to f₁) is, from the Rosenbluth potentials,
+
+  C_field = Γ f_M [ 4π f₁ − H₁/v_t² + (2/v_t⁴) v_i v_j ∂_ij G₁ ],   Γ = 4π e⁴ lnΛ / m²,  v_t² = 2T/m.
+
+For f₁ = F(v) ξ the potentials reduce to 1D integrals over speed:
+
+  H₁ = (8π/3)(I₃/v² + v J₀) ξ,   v² g″ = (8π/5)(I₅/v² + v³ J₀) ξ,   I_n = ∫₀^v F v′ⁿ dv′,  J₀ = ∫_v^∞ F dv′.
+
+So every speed bin is coupled to every other speed bin, but only through three running integrals (I₃, I₅, J₀). No new physics, no free parameter.
+
+**Discretisation.**
+- F per speed bin from the first Legendre moment of the content, a_k = Σ_j X_kj ξ_j. The running integrals are trapezoid recurrences: I₃_k = I₃_{k−1} + (a_{k−1} v_{k−1} + a_k v_k)/2 · c, I₅ likewise with v³, J₀ downward.
+- The resulting R_kj is put back in pitch with the weight ξ_j Δξ_j/2, so it is odd in ξ: no number, no energy (pure P₁).
+- The discrete kernel returns 99.96% of the test-part momentum loss. The last 0.04% is returned with the nus shape (one scalar per cell), so e-e momentum is exact to round-off.
+
+**Implicit solve.** A dense K×K block made the step slow (rank-84 Woodbury, 1 s/step; the SVD showed it is not low rank). Instead the three running integrals are added as unknowns per speed bin, [X_k (J values), I₃_k, I₅_k, J₀_k]. Each recurrence couples only neighbouring bins, so the augmented system is banded (bandwidth ≈ 2J + 3). One `solve_banded` per cell plus Sherman–Morrison for the momentum fix. Row and column equilibration are needed (the I and J rows are many orders of magnitude apart; without it `lean_solve` gave nonsense). Cost 0.37 s vs 0.09 s per step for the nus shape (83 × 16 grid, 32 cells), ~5× wall time in the 1D runs. The face lean (Test 25) uses the same L, so it gets the kernel automatically.
+
+**0D (`test_spitzer0d.py`, 83 × 16).** Reference Z = 1 (Epperlein–Haines): σ 1.96, β 0.71, κ 3.20.
+
+| operator | σ | β | κ |
+|---|---|---|---|
+| nus shape (before) | 1.736 | 0.609 | 2.843 |
+| **field-particle kernel** | **1.952** | **0.702** | **3.144** |
+| kernel, 83 × 32 (frozen T) | 1.968 | 0.702 | 3.168 |
+| kernel, 347 × 32 (frozen T) | 1.969 | 0.702 | 3.171 |
+
+Identical at dt = 0.5, 5, 50 τ. The remaining −1–2% in κ converges with pitch resolution (κ 3.144 → 3.171 going from 16 to 32 ξ cells); the test-particle part gives the same 1.2% residual on a shifted Maxwellian, so it is not the kernel.
+
+**1D conduction** (combined step + full face lean, `out/cond_kern/`):
+
+| k λ | dt / τ | q/q_SH | E/E_Br | Test 25 (nus): q |
+|---|---|---|---|---|
+| 1e-4 | 55 | **0.985** | 0.992 | 0.890 |
+| 1e-3 | 5.5 | **0.986** | 0.993 | 0.892 |
+| 1e-2 | 0.55 | **0.982** | 0.991 | 0.888 |
+| 1e-2 | 0.055 | **0.988** | 0.989 | 0.894 |
+| 0.1 | 0.055 | 0.804 | 0.949 | 0.720 |
+| 0.3 | 0.018 | 0.509 | 0.841 | (0.453, split) |
+| 1 | 0.0055 | 0.223 | 0.660 | (0.196, split) |
+
+The kernel operator's local values are 0.983 (q) and 0.995 (E). The collisional end now sits on Spitzer–Härm to 1.5%, at any dt from 0.055 τ to 55 τ, with exact number and energy. The nonlocal suppression is less strong than before (0.80 vs 0.72 at k λ = 0.1), as expected: the old operator was already 11% low locally. The +3.5% at dt ≈ τ seen in Test 25 is gone (0.982 at 0.55 τ). `out/conduction.png` panels a–c show the kernel runs.
+
+**Still open.** Not the default yet (`mshape='kernel'`, `step_implicit_b`, `ff.lean`). The split path (`energy_step_b` + `pitch_step_b`) still uses the nus shape. e-i energy exchange is not inside the implicit step.
+
 ## Lessons so far (1D tests + shock tests)
 1. **Exact conservation with implicit operators:** solve implicitly, then re-apply the result as a flux divergence → telescoping, round-off number conservation. Exact energy for self-collisions via a scalar root-find on the operator temperature.
 2. **Exponential fitting (Scharfetter–Gummel) is essential in p:** in the tail Δε/T reaches 10²–10³ per cell. It gives an exact discrete Jüttner equilibrium, reduces to upwind drag in the tail, and never overflows.
@@ -532,3 +581,4 @@ Number and energy are exact (energy drift ≈ 10⁻¹⁴); the net face flux is 
 32. **Check every regime of the time step, not only the resolved one.** All tests up to 21 had dt ≪ τ; the asymptotic (dt ≫ τ) limit of the face flux had never been compared with the full operator, and it is 1.3–2.2 × off.
 33. **Operator splitting has a steady-state error ∝ dt, not only a transient one.** Two implicit relaxations in sequence have steady state S/(a + b + ab Δt); a correction applied after an implicit step (the momentum return) caps what one step can do and turns a rate into a ceiling (σ ∝ dt). Put every fast process in one implicit solve, with corrections written as rates; check by running the steady-state test at dt = 0.5, 5, 50 τ — the answer must not move.
 34. **In a step-integrated face flux, every piece of the flight statistics must use the same collision physics.** The free-flight lean (⟨t e^(−νt)⟩) and the collided lean (C) add up to (1 − A)/ν; replacing only one of them with the full operator leaves an error that decays as 1/(ν dt), large exactly where heat is carried. Replace ν⁻¹ in their sum: (1 − A)·L⁻¹S.
+35. **Conserving a total is not the same as getting the physics right.** The fixed momentum-return shape gave back exactly the right momentum and still cost 11% in κ, because the return shape is part of the transport. The exact field-particle term looks dense (every speed couples to every speed), but it is three running integrals; carrying them as unknowns keeps the implicit system banded.

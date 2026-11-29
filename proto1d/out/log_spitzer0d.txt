@@ -3,12 +3,16 @@ grid 83 x 16;  reference Z=1: sigma 1.96, beta 0.71, kappa 3.20;  Lorentz: 3.39,
      Lorentz (e-i deflection only)   3.347   1.496  13.354  1.4e-07
    e-e + e-i, momentum restore nus   2.131   0.457   2.914  9.5e-14
    e-e + e-i, momentum restore nuD   1.950   0.468   3.000  4.4e-14
+  e-e + e-i, field-particle kernel   1.952   0.702   3.144  4.4e-13
     e-e + e-i, no momentum restore   1.021   0.727   2.615  1.5e-13
 
-            operator (restore nus)  dt/tau   sigma    beta   kappa     conv
-split steps (energy, pitch, return)     0.5   2.131   0.457   2.914  9.5e-14
-split steps (energy, pitch, return)     5.0   5.386   0.118   2.219  1.1e-13
-split steps (energy, pitch, return)    50.0  36.337   0.005   0.310  2.6e-13
-            combined implicit step     0.5   1.736   0.609   2.843  2.5e-13
-            combined implicit step     5.0   1.736   0.609   2.843  3.4e-12
-            combined implicit step    50.0   1.736   0.609   2.843  3.5e-12
+                          operator  dt/tau   sigma    beta   kappa     conv
+            split steps, nus shape     0.5   2.131   0.457   2.914  9.5e-14
+            split steps, nus shape     5.0   5.386   0.118   2.219  1.1e-13
+            split steps, nus shape    50.0  36.337   0.005   0.310  2.6e-13
+      combined implicit, nus shape     0.5   1.736   0.609   2.843  5.3e-14
+      combined implicit, nus shape     5.0   1.736   0.609   2.843  1.9e-12
+      combined implicit, nus shape    50.0   1.736   0.609   2.843  2.7e-11
+         combined implicit, kernel     0.5   1.952   0.702   3.144  4.4e-13
+         combined implicit, kernel     5.0   1.952   0.702   3.144  6.2e-12
+         combined implicit, kernel    50.0   1.952   0.702   3.144  1.9e-10

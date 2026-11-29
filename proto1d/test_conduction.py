@@ -16,6 +16,7 @@ Spitzer-Harm/Braginskii hold for k lambda_e -> 0; the heat flux falls below them
 Heat flux: the energy that actually crosses each face in the face step (the transported flux);
 the cell moment sum(F v xi eps) is also printed (with dt >> tau it is not the transported flux).
 Usage: python test_conduction.py klam [ns] [outdir]   (env NXI, DLNP, TMAX = max run in tau_e, DTDIV = dt divider, COLL=implicit: combined implicit collision step,
+ MSHAPE=kernel: exact field-particle e-e kernel in the collision operator (Test 26, with COLL=implicit),
  FACE=full: UGKS collided lean from the full collision operator (Test 25),
  LORENTZ=1: e-i deflection only, exact answers E = 2.5 dT/ds / e (1.462 E_Br), kappa = 128/(3 pi) = 13.58 n T tau/m (4.24 kappa_SH))
 """
@@ -42,6 +43,7 @@ fine = (T0, 20 * T0, dlnp / 4)
 g = MomentumGrid(Emin_kev=3e-3, Emax_kev=30 * T0, dlnp=dlnp, nxi=nxi, from_zero=True, fine=fine)
 cp = Coupled(ns, L, g, order=2)
 col = cp.col
+col.mshape = os.environ.get('MSHAPE', col.mshape)           # MSHAPE=kernel: exact field-particle e-e kernel (Test 26)
 assert abs(col.lnL - lnL) < 1e-12
 ds = cp.ds
 dt = 0.4 * ds / g.v.max() / float(os.environ.get('DTDIV', 1))
@@ -114,7 +116,7 @@ for it in range(nst):
 h = np.array(hist).reshape(-1, 5)
 last = h[h[:, 0] >= 0.7 * h[-1, 0]]
 rq, rE, rc = last[:, 1].mean(), last[:, 2].mean(), last[:, 4].mean()
-print(f'RESULT{" LORENTZ" if LORENTZ else ""}{" IMPLICIT" if IMPL else ""}{" FACEFULL" if FULL else ""} klam {klam:g} ns {ns} nxi {nxi} dlnp {dlnp:g} dt {dt / tau:.3g} tau: q/q_SH = {rq:.4f} (spread {np.ptp(last[:, 1]):.1e}, cell moment {rc:.4f})  '
+print(f'RESULT{" LORENTZ" if LORENTZ else ""}{" IMPLICIT" if IMPL else ""}{" FACEFULL" if FULL else ""}{" KERNEL" if col.mshape == "kernel" else ""} klam {klam:g} ns {ns} nxi {nxi} dlnp {dlnp:g} dt {dt / tau:.3g} tau: q/q_SH = {rq:.4f} (spread {np.ptp(last[:, 1]):.1e}, cell moment {rc:.4f})  '
       f'E/E_Br = {rE:.4f} (spread {np.ptp(last[:, 2]):.1e})   [{time.time() - t0:.0f} s]', flush=True)
-tag = f'{klam:g}_n{ns}_x{nxi}_p{dlnp:g}_d' + os.environ.get('DTDIV', '1') + ('_lorentz' if LORENTZ else '') + ('_impl' if IMPL else '') + ('_ff' if FULL else '')
+tag = f'{klam:g}_n{ns}_x{nxi}_p{dlnp:g}_d' + os.environ.get('DTDIV', '1') + ('_lorentz' if LORENTZ else '') + ('_impl' if IMPL else '') + ('_ff' if FULL else '') + ('_kern' if col.mshape == 'kernel' else '')
 np.savez(f'{outdir}/conduction_{tag}.npz', hist=h, sc=sc, T=T, F_sum=F.sum(2), klam=klam, rq=rq, rE=rE)
