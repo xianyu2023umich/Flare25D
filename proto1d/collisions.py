@@ -107,10 +107,11 @@ def chandra(x):
 
 
 class Collisions:
-    def __init__(self, g, lnL=20.0, rates='physical', momentum=True, mshape='nus'):
+    def __init__(self, g, lnL=20.0, rates='physical', momentum=True, mshape='kernel'):
         self.rates = rates
         self.momentum = momentum                 # restore the e-e momentum change (item 6)
-        self.mshape = mshape                     # restoring-shape weight: 'nus' (nu_s^ee, default: sigma 0.90-0.92 Spitzer) or 'nuD' (nu_D^ee: 0.80)
+        self.mshape = mshape                     # e-e momentum return: 'kernel' (exact field-particle term, default since Test 27; the split
+                                                 # steps fall back to 'nus'), 'nus' (fixed shape nu_s^ee) or 'nuD' (nu_D^ee)
         self.pk = phat_of_kev(g.eps)             # momentum of each energy label (phat)                       # 'physical' (default) or 'model' (Tests 1-11 as run)
         self.g = g
         self.lnL = lnL
@@ -387,6 +388,48 @@ class Collisions:
         Fn = (1 - lam)[:, None, None] * Fa + lam[:, None, None] * Fb
         return Fn, (1 - lam) * Ta + lam * Tb
 
+    def _root_warm(self, resid, T0, tol, rel=2e-5, wtol=2e-4, maxit=60):
+        """As _bracket_root, but from a narrow bracket T0 (1 +- rel) around a good guess (the previous step's
+        root), widened x8 on the side that fails, and stopped once the bracket is wtol (relative) wide.
+        The convex combination of the two bracket solutions zeroes the linear-in-F residual exactly
+        (energy exact), so the bracket width only sets how well the operator T is known: to 2e-4 in a
+        transient, exactly in a steady state (the warm start is the root). Usually 2 solves per step."""
+        w = rel * T0
+        Ta, Tb = T0 - w, T0 + w
+        ra, Fa = resid(Ta); rb, Fb = resid(Tb)
+        for _ in range(60):
+            lo_bad, hi_bad = ra > 0, rb < 0
+            if not (lo_bad.any() or hi_bad.any()):
+                break
+            Ta2 = np.where(lo_bad, np.maximum(Ta - 8.0 * (Tb - Ta), 0.5 * Ta), Ta)
+            Tb2 = np.where(hi_bad, Tb + 8.0 * (Tb - Ta), Tb)
+            if lo_bad.any():
+                ra2, Fa2 = resid(Ta2)
+                ra = np.where(lo_bad, ra2, ra); Fa = np.where(lo_bad[:, None, None], Fa2, Fa)
+            if hi_bad.any():
+                rb2, Fb2 = resid(Tb2)
+                rb = np.where(hi_bad, rb2, rb); Fb = np.where(hi_bad[:, None, None], Fb2, Fb)
+            Ta, Tb = Ta2, Tb2
+        wa, wb = ra.copy(), rb.copy()
+        side = np.zeros_like(Ta)
+        for _ in range(maxit):
+            if np.max(np.minimum(-ra, rb)) < tol or np.max((Tb - Ta) / Tb) < wtol:
+                break
+            Tn = (Ta * wb - Tb * wa) / np.where(wb != wa, wb - wa, 1.0)
+            Tn = np.where((Tn <= Ta) | (Tn >= Tb), 0.5 * (Ta + Tb), Tn)
+            rn, Fnn = resid(Tn)
+            up = rn > 0
+            wa = np.where(up & (side == -1), 0.5 * wa, wa)
+            wb = np.where(~up & (side == 1), 0.5 * wb, wb)
+            Tb = np.where(up, Tn, Tb); rb = np.where(up, rn, rb); wb = np.where(up, rn, wb)
+            Ta = np.where(~up, Tn, Ta); ra = np.where(~up, rn, ra); wa = np.where(~up, rn, wa)
+            Fb = np.where(up[:, None, None], Fnn, Fb); Fa = np.where(~up[:, None, None], Fnn, Fa)
+            side = np.where(up, -1, 1)
+        lam = np.clip(np.where(rb > ra, -ra / np.where(rb > ra, rb - ra, 1.0), 0.0), 0.0, 1.0)
+        Fn = (1 - lam)[:, None, None] * Fa + lam[:, None, None] * Fb
+        self._root_res = float(np.max(np.abs((1 - lam) * ra + lam * rb)))   # residual of the combination
+        return Fn, (1 - lam) * Ta + lam * Tb
+
     # ---------- electron-ion energy exchange, batched: F[i, k, j], eps_i[i] (erg/cm^3) ----------
     def ei_Dhat(self, ni):
         """Face coefficient per unit T for e-i exchange: (m_e/m_p) nu_D^ei(p) gamma / (m_e c^2)."""
@@ -555,10 +598,15 @@ class Collisions:
             w = (ef - G) / (self.pk[None, :]**2 * g.v[None, :])
             if self.mshape in ('nus', 'kernel'):            # kernel: h only carries the rank-one momentum fix (split steps: nus)
                 w = w * 2.0 * (g.v[None, :]**2 / (2.0 * Tnu[:, None] * KEV / ME)) * G / np.maximum(ef - G, 1e-300)
-            o['h'] = (w * g.v[None, :] * N)[:, :, None] * (g.xi1 * g.dxi)[None, None, :]
+            Nb = N
+            if self.mshape == 'kernel':                     # background = the cell's discrete Maxwellian (same n, W),
+                lm = g.log_m(g.T_of(W0 / n))                  # not N itself: a beam in N must not answer its own drag
+                wM = g.Vp[None, :] * np.exp(lm - lm.max(-1, keepdims=True))
+                Nb = n[:, None] * wM / wM.sum(1, keepdims=True)
+            o['h'] = (w * g.v[None, :] * Nb)[:, :, None] * (g.xi1 * g.dxi)[None, None, :]
             o['mh'] = np.einsum('ikj,kj->i', o['h'], m)
             if self.mshape == 'kernel':
-                o['kern'] = self._field_kernel(N, Tnu, m, o['h'], o['mh'])
+                o['kern'] = self._field_kernel(Nb, Tnu, m, o['h'], o['mh'])
         rP = np.zeros((ns, K, J))                                          # pitch part of r
         rP[:, :, :-1] += frac[:, :, None] * o['pa'] * dmj[None]
         rP[:, :, 1:] -= frac[:, :, None] * o['pb'] * dmj[None]
@@ -601,6 +649,20 @@ class Collisions:
                     kj=GN * (-(8.0 * np.pi / 3.0) * v[None, :] / vt2 + (16.0 * np.pi / 5.0) * v[None, :]**3 / vt2**2),
                     wj=0.5 * g.xi1 * g.dxi)
 
+    @staticmethod
+    def _ruiz(aV, R_, C_, n, maxit=20):
+        """Ruiz equilibration of a sparse matrix (|entries| aV at rows R_, columns C_): row and column
+        scalings dr, dc with every row and column max of |dr A dc| close to 1."""
+        dr = np.ones(n); dc = np.ones(n)
+        for _ in range(maxit):
+            w = aV * dr[R_] * dc[C_]
+            rmax = np.zeros(n); np.maximum.at(rmax, R_, w)
+            cmax = np.zeros(n); np.maximum.at(cmax, C_, w)
+            dr /= np.sqrt(rmax); dc /= np.sqrt(cmax)
+            if max(abs(np.log(rmax)).max(), abs(np.log(cmax)).max()) < 0.1:
+                break
+        return dr, dc
+
     def _kernel_solve(self, o, i, dt, Ae, Be, B, r):
         """mshape='kernel': solve (I - dt (E + P + M)) X = B for cell i with the field-particle kernel.
         Unknowns [X (K*J), I3 (K), I5 (K), J0 (K)], ordered per speed bin -> banded LU (equilibrated) + Sherman-Morrison for the
@@ -613,18 +675,26 @@ class Collisions:
         n = KJ + 3 * K
         ix = lambda k, j: k * J + j
         kk, jj = np.meshgrid(np.arange(K), np.arange(J), indexing='ij')
-        rows, cols, vals = [], [], []
+        pat = getattr(self, '_kpat', None)                                 # sparsity pattern: built once per grid
+        if pat is not None and pat['KJ'] != (K, J):
+            pat = None
+        rows, cols, vals, shapes = [], [], [], []
         def add(rw, cl, vl):
-            rw, cl, vl = np.broadcast_arrays(rw, cl, vl)
-            rows.append(rw.ravel()); cols.append(cl.ravel()); vals.append(vl.ravel())
+            if pat is None:
+                rw, cl, vl = np.broadcast_arrays(rw, cl, vl)
+                shapes.append(vl.shape)
+                rows.append(rw.ravel()); cols.append(cl.ravel()); vals.append(vl.ravel())
+            else:
+                vals.append(np.broadcast_to(vl, pat['shapes'][len(vals)]).ravel())
         # I - dt (E + P)
         pa, pb = o['pa'][i], o['pb'][i]
+        At, Bt = self._tot(o, i, Ae, Be)
         dia = np.ones((K, J))
-        dia[:-1] += dt * Ae[i][:, None]; dia[1:] += dt * Be[i][:, None]
+        dia[:-1] += dt * At[:, None]; dia[1:] += dt * Bt[:, None]
         dia[:, :-1] += dt * pa; dia[:, 1:] += dt * pb
         add(ix(kk, jj), ix(kk, jj), dia)
-        add(ix(kk[:-1], jj[:-1]), ix(kk[1:], jj[1:]), -dt * np.repeat(Be[i][:, None], J, 1))
-        add(ix(kk[1:], jj[1:]), ix(kk[:-1], jj[:-1]), -dt * np.repeat(Ae[i][:, None], J, 1))
+        add(ix(kk[:-1], jj[:-1]), ix(kk[1:], jj[1:]), -dt * np.repeat(Bt[:, None], J, 1))
+        add(ix(kk[1:], jj[1:]), ix(kk[:-1], jj[:-1]), -dt * np.repeat(At[:, None], J, 1))
         add(ix(kk[:, :-1], jj[:, :-1]), ix(kk[:, 1:], jj[:, 1:]), -dt * pb)
         add(ix(kk[:, 1:], jj[:, 1:]), ix(kk[:, :-1], jj[:, :-1]), -dt * pa)
         # field part R: local (a_k) within each speed bin, and the three cumulative unknowns
@@ -646,25 +716,29 @@ class Collisions:
         add(KJ + 2 * K + kk, ix(kk, jj), -0.5 * c / v[:, None]**2 * xi[None, :])
         add(KJ + 2 * K + kk[:-1], ix(kk[1:], jj[1:]), -0.5 * c / v[1:, None]**2 * xi[None, :])
         # banded order: per speed bin [X_k0 .. X_k,J-1, I3_k, I5_k, J0_k]  (kl = 2J+3, ku = J+3)
-        Jb = J + 3
-        perm = np.concatenate([(np.arange(KJ) // J) * Jb + np.arange(KJ) % J,
-                               np.arange(K) * Jb + J, np.arange(K) * Jb + J + 1, np.arange(K) * Jb + J + 2])
-        R_, C_, V_ = perm[np.concatenate(rows)], perm[np.concatenate(cols)], np.concatenate(vals)
-        kl, ku = int(np.max(R_ - C_)), int(np.max(C_ - R_))                # ~ 2J+3, J+3
+        if pat is None:
+            Jb = J + 3
+            perm = np.concatenate([(np.arange(KJ) // J) * Jb + np.arange(KJ) % J,
+                                   np.arange(K) * Jb + J, np.arange(K) * Jb + J + 1, np.arange(K) * Jb + J + 2])
+            R_, C_ = perm[np.concatenate(rows)], perm[np.concatenate(cols)]
+            kl, ku = int(np.max(R_ - C_)), int(np.max(C_ - R_))            # ~ 2J+3, J+3
+            pat = self._kpat = dict(KJ=(K, J), shapes=shapes, perm=perm, R=R_, C=C_, kl=kl, ku=ku,
+                                    bidx=(ku + R_ - C_) * n + C_)
+        perm, R_, C_, kl, ku = pat['perm'], pat['R'], pat['C'], pat['kl'], pat['ku']
+        V_ = np.concatenate(vals)
         nb = kl + ku + 1
-        ab = np.bincount((ku + R_ - C_) * n + C_, V_, minlength=nb * n).reshape(nb, n)   # LAPACK band storage
-        # equilibrate rows, then columns (the recurrence rows are O(1), the X rows O(dt nu));
-        # band entry ab[d, c] is A[c + d - ku, c]
-        rmax = np.zeros(n)
-        for d in range(nb):
-            lo, hi = max(0, ku - d), min(n, n + ku - d)                   # columns c with a valid row
-            np.maximum(rmax[lo + d - ku:hi + d - ku], abs(ab[d, lo:hi]), out=rmax[lo + d - ku:hi + d - ku])
-        dr = 1.0 / rmax
-        for d in range(nb):
-            lo, hi = max(0, ku - d), min(n, n + ku - d)
-            ab[d, lo:hi] *= dr[lo + d - ku:hi + d - ku]
-        dc = 1.0 / abs(ab).max(0)
-        ab *= dc[None, :]
+        # Ruiz equilibration (rows and columns together, iterated): the coupling coefficients to the running
+        # integrals span ~40 decades (k5 ~ 1e-28 ... kj ~ 1e13), which one row-then-column pass cannot balance
+        # The scaling barely changes between the T-root evaluations of one step: computed once per cell and dt.
+        aV = np.abs(V_)
+        key = (i, dt)
+        cache = o.setdefault('ruiz', {})
+        if key in cache:
+            dr, dc = cache[key]
+        else:
+            dr, dc = self._ruiz(aV, R_, C_, n)
+            cache[key] = (dr, dc)
+        ab = np.bincount(pat['bidx'], V_ * dr[R_] * dc[C_], minlength=nb * n).reshape(nb, n)   # LAPACK band storage
         class _LU:                                                     # solves the original (unpermuted) system
             @staticmethod
             def solve(b):
@@ -705,10 +779,26 @@ class Collisions:
         x = g.xgap(T)
         return coef * bern(x) / g.Vp[None, :-1], coef * bern(-x) / g.Vp[None, 1:]
 
+    def _ei_coef(self, o, ni, Ts):
+        """e-i energy exchange as an SG flux toward the ion temperature Ts (as energy_ei_step_b), stored in o:
+        it enters the matrix and the rate, but not r (e-i momentum loss is real, never returned)."""
+        g = self.g
+        coef = self.pf[None, :]**2 * self.ei_Dhat(ni) * Ts[:, None] / self.dpc[None, :]
+        x = g.xgap(Ts)
+        o['ei'] = (coef * bern(x) / g.Vp[None, :-1], coef * bern(-x) / g.Vp[None, 1:])
+
+    @staticmethod
+    def _tot(o, i, Ae, Be):
+        """Energy-flux coefficients of cell i in the matrix: e-e (Ae, Be) plus e-i if set."""
+        if o.get('ei') is None:
+            return Ae[i], Be[i]
+        return Ae[i] + o['ei'][0][i], Be[i] + o['ei'][1][i]
+
     def _rate(self, o, i, X, Ae, Be):
-        """(E + P) X for cell i (flux form), X (K, J)."""
+        """(E + P) X for cell i (flux form), X (K, J); E includes e-i exchange if set."""
         out = np.zeros_like(X)
-        Phi = Ae[i][:, None] * X[:-1] - Be[i][:, None] * X[1:]
+        At, Bt = self._tot(o, i, Ae, Be)
+        Phi = At[:, None] * X[:-1] - Bt[:, None] * X[1:]
         out[:-1] -= Phi; out[1:] += Phi
         Ph = o['pa'][i] * X[:, :-1] - o['pb'][i] * X[:, 1:]
         out[:, :-1] -= Ph; out[:, 1:] += Ph
@@ -721,14 +811,15 @@ class Collisions:
         from scipy.linalg import solve_banded
         K, J = o['K'], o['J']
         pa, pb = o['pa'][i], o['pb'][i]
+        At, Bt = self._tot(o, i, Ae, Be)
         ab = np.zeros((2 * J + 1, K * J))
         dia = np.ones((K, J))
-        dia[:-1] += dt * Ae[i][:, None]; dia[1:] += dt * Be[i][:, None]
+        dia[:-1] += dt * At[:, None]; dia[1:] += dt * Bt[:, None]
         dia[:, :-1] += dt * pa; dia[:, 1:] += dt * pb
         ab[J] = dia.ravel()
         # energy neighbours: A[(k,j),(k+1,j)] = -dt Be_k ; A[(k+1,j),(k,j)] = -dt Ae_k   (offset +-J)
-        up_e = np.zeros((K, J)); up_e[1:] = -dt * Be[i][:, None]
-        lo_e = np.zeros((K, J)); lo_e[:-1] = -dt * Ae[i][:, None]
+        up_e = np.zeros((K, J)); up_e[1:] = -dt * Bt[:, None]
+        lo_e = np.zeros((K, J)); lo_e[:-1] = -dt * At[:, None]
         ab[0] = up_e.ravel(); ab[2 * J] = lo_e.ravel()
         # pitch neighbours: A[(k,j),(k,j+1)] = -dt pb ; A[(k,j+1),(k,j)] = -dt pa   (offset +-1)
         up_p = np.zeros((K, J)); up_p[:, 1:] = -dt * pb
@@ -736,7 +827,7 @@ class Collisions:
         ab[J - 1] = up_p.ravel(); ab[J + 1] = lo_p.ravel()
         if not o['use_m']:
             return solve_banded((J, J), ab, B), np.zeros_like(B)
-        r = o['rP'][i].copy()                                              # r.X: e-e momentum rate of (E + P) X
+        r = o['rP'][i].copy()                                              # r.X: e-e momentum rate of (E + P) X (e-e coefficients only)
         r[:-1] += Ae[i][:, None] * o['dmk']; r[1:] -= Be[i][:, None] * o['dmk']
         rv = r.ravel()
         if self.mshape == 'kernel':
@@ -770,7 +861,7 @@ class Collisions:
             G = 0.5 * (G - G[:, :, mirror])
         return G if S.ndim == 4 else G[..., 0]
 
-    def step_implicit_b(self, F, dt, ni=None, tol=1e-15, maxit=60):
+    def step_implicit_b(self, F, dt, ni=None, eps_i=None, tol=1e-15, maxit=60):
         """One backward-Euler step of the whole electron collision operator per cell:
             (I - dt (E + P + M)) X = F,      F_new = F + dt (E + P + M) X   (flux form: number exact)
         E: e-e energy relaxation (SG, as energy_step_b) in every xi column, operator temperature T;
@@ -781,7 +872,11 @@ class Collisions:
         linear: a banded (bandwidth nxi) LU plus one Sherman-Morrison correction for the rank-one M. The
         operator T is found per cell (bracket + Illinois + convex combination) so energy is exact.
         Steady state: (E + P + M) F = source exactly, for any dt (the split steps are exact only for dt << tau).
-        Returns (F_new, T_operator)."""
+        With eps_i (ion thermal energy, erg/cm^3; needs ni): e-i energy exchange is part of E, as an SG flux
+        toward the ion temperature T* after the step (as energy_ei_step_b, fully implicit). Two roots per
+        cell: T_ee so that e-e conserves electron energy exactly (inner), T* = T_i0 - dW_e/(1.5 n_i) (outer).
+        The electrons' energy change is what the ions lose (the caller takes it out of eps_i by subtraction).
+        Returns (F_new, T_operator), or (F_new, T_ee, T*) with eps_i."""
         g = self.g
         o = self._implicit_ops(F, ni)
         ns, K, J = o['ns'], o['K'], o['J']
@@ -790,44 +885,47 @@ class Collisions:
         def solve(T):
             Ae, Be = self._energy_coef(o, T)
             Fn = np.empty_like(F)
+            dei = np.zeros(ns)
             for i in range(ns):
                 X, MX = self._band_solve(o, i, dt, Ae, Be, F[i].reshape(K * J, 1))
                 X, MX = X[:, 0].reshape(K, J), MX[:, 0].reshape(K, J)
                 Fn[i] = F[i] + dt * (self._rate(o, i, X, Ae, Be) + MX)
-            return Fn
+                if o.get('ei') is not None:                                # energy the e-i part moved (keV/cm^3)
+                    Phi = o['ei'][0][i][:, None] * X[:-1] - o['ei'][1][i][:, None] * X[1:]
+                    dei[i] = dt * np.einsum('kj,k->', Phi, self.de)
+            return Fn, dei
 
-        def resid(T):
-            Fn = solve(T)
-            return (np.einsum('ikj,k->i', Fn, g.eps) - W0) / W0, Fn
+        def r_ee(T):                                                       # e-e energy change / W0
+            Fn, dei = solve(T)
+            return (np.einsum('ikj,k->i', Fn, g.eps) - W0 - dei) / W0, Fn
 
-        Ta, Tb = Tnu * 0.9, Tnu * 1.1
-        ra, Fa = resid(Ta); rb, Fb = resid(Tb)
-        for _ in range(60):
-            lo_bad, hi_bad = ra > 0, rb < 0
-            if not (lo_bad.any() or hi_bad.any()):
-                break
-            Ta = np.where(lo_bad, Ta * 0.5, Ta); Tb = np.where(hi_bad, Tb * 2.0, Tb)
-            ra2, Fa2 = resid(Ta); rb2, Fb2 = resid(Tb)
-            ra = np.where(lo_bad, ra2, ra); rb = np.where(hi_bad, rb2, rb)
-            Fa = np.where(lo_bad[:, None, None], Fa2, Fa); Fb = np.where(hi_bad[:, None, None], Fb2, Fb)
-        wa, wb = ra.copy(), rb.copy()
-        side = np.zeros_like(Tnu)
-        for _ in range(maxit):
-            if np.max(np.minimum(-ra, rb)) < tol or np.max(Tb - Ta) < 1e-14 * np.max(Tb):
-                break
-            Tn = (Ta * wb - Tb * wa) / np.where(wb != wa, wb - wa, 1.0)
-            Tn = np.where((Tn <= Ta) | (Tn >= Tb), 0.5 * (Ta + Tb), Tn)
-            rn, Fnn = resid(Tn)
-            up = rn > 0
-            wa = np.where(up & (side == -1), 0.5 * wa, wa)
-            wb = np.where(~up & (side == 1), 0.5 * wb, wb)
-            Tb = np.where(up, Tn, Tb); rb = np.where(up, rn, rb); wb = np.where(up, rn, wb)
-            Ta = np.where(~up, Tn, Ta); ra = np.where(~up, rn, ra); wa = np.where(~up, rn, wa)
-            Fb = np.where(up[:, None, None], Fnn, Fb); Fa = np.where(~up[:, None, None], Fnn, Fa)
-            side = np.where(up, -1, 1)
-        lam = np.clip(np.where(rb > ra, -ra / np.where(rb > ra, rb - ra, 1.0), 0.0), 0.0, 1.0)
-        Fn = (1 - lam)[:, None, None] * Fa + lam[:, None, None] * Fb
-        T1 = (1 - lam) * Ta + lam * Tb
-        r1 = (np.einsum('ikj,k->i', Fn, g.eps) - W0) / W0
-        self.max_resid = max(getattr(self, 'max_resid', 0.0), float(np.max(np.abs(r1))))
-        return Fn, T1
+        # warm start: the previous step's operator T / moment T per cell (same cell count)
+        Tr = getattr(self, '_Tratio', None)
+        Tg = Tnu * (Tr if Tr is not None and Tr.shape == Tnu.shape else 1.0)
+        if eps_i is None:
+            o['ei'] = None
+            Fn, T1 = self._root_warm(r_ee, Tg, tol, maxit=maxit)
+            self._Tratio = T1 / Tnu
+            r1 = (np.einsum('ikj,k->i', Fn, g.eps) - W0) / W0
+            self.max_resid = max(getattr(self, 'max_resid', 0.0), float(np.max(np.abs(r1))))
+            return Fn, T1
+
+        Ti0 = eps_i / (1.5 * ni * KEV)
+        self._Tee = Tg.copy()
+
+        ee_res = []
+
+        def outer(Ts):
+            self._ei_coef(o, ni, Ts)
+            Fn, Tee = self._root_warm(r_ee, self._Tee, tol, maxit=maxit)
+            ee_res.append(self._root_res)                                  # e-e energy residual (exact combination)
+            self._Tee = Tee
+            dW = np.einsum('ikj,k->i', Fn, g.eps) - W0
+            return (Ts - (Ti0 - dW / (1.5 * ni))) / Ti0, Fn
+
+        # e-i exchange is slow (m/M): T* stays close to T_i0
+        Fn, Ts = self._root_warm(outer, Ti0, 1e-14, rel=1e-5, maxit=maxit)
+        self._Tratio = self._Tee / Tnu
+        # the result combines two outer solutions whose e-e parts each conserve W_e: so does the combination
+        self.ee_resid = max(ee_res[-2:])
+        return Fn, self._Tee, Ts

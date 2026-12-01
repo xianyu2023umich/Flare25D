@@ -1,0 +1,35 @@
+grid 117 p x 4 xi;  tau_e(1 keV) = 5.440e-02 s,  e-folding of T_e - T_i ~ 25.0 s
+
+(a) relaxation vs Braginskii (errors in T_e - T_i relative to the initial 0.8 keV)
+  scheme   dt [s]  steps   max|dTe|   max|dTi|  T* vs T_i     E err
+implicit    20.00      4   5.03e-01   5.00e-01    6.1e-12   0.0e+00
+implicit    10.00      8   4.31e-01   4.28e-01    1.3e-11   0.0e+00
+implicit     5.00     15   4.28e-01   4.25e-01    3.6e-08   0.0e+00
+/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py:532: RuntimeWarning: invalid value encountered in sqrt
+  ef, G = chandra(v / np.sqrt(2.0 * Te * KEV / ME))
+Traceback (most recent call last):
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/test_ei.py", line 74, in <module>
+    h, F, maxE, maxT = run(dt, tend, scheme=lab)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/test_ei.py", line 53, in run
+    F, _, Ts = col.step_implicit_b(F, h, ni=ni, eps_i=eps_i)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 903, in step_implicit_b
+    Fn, Ts = self._root_warm(outer, Ti0, 1e-14, rel=1e-5, maxit=maxit)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 399, in _root_warm
+    ra, Fa = resid(Ta); rb, Fb = resid(Tb)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 896, in outer
+    Fn, Tee = self._root_warm(r_ee, self._Tee, tol, maxit=maxit)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 399, in _root_warm
+    ra, Fa = resid(Ta); rb, Fb = resid(Tb)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 875, in r_ee
+    Fn, dei = solve(T)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 866, in solve
+    X, MX = self._band_solve(o, i, dt, Ae, Be, F[i].reshape(K * J, 1))
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 810, in _band_solve
+    return self._kernel_solve(o, i, dt, Ae, Be, B, rv)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 735, in _kernel_solve
+    yz = lu.solve(np.column_stack([Bx, dt * hn]))                     # one factorisation
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 723, in solve
+    xp = dc[:, None] * solve_banded((kl, ku), ab, dr[:, None] * bp, check_finite=False)
+  File "/opt/miniconda3/envs/qsl_pipeline/lib/python3.10/site-packages/scipy/linalg/_basic.py", line 640, in solve_banded
+    raise LinAlgError("singular matrix")
+numpy.linalg.LinAlgError: singular matrix

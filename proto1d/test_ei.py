@@ -3,7 +3,9 @@ Test 12: electron-ion energy exchange (Collisions.ei_step_b), homogeneous two-te
 One cell, n = 1e10, T_e0 = 1 keV, T_i0 = 0.2 keV, lnL = 20, no flow. eps_i = E_total - W_e
 (subtraction, as in the coupled code). Two schemes:
   combined : e-e + e-i in one implicit solve (Collisions.energy_ei_step_b), the adopted one;
-  split    : e-e step, then a separate e-i step (Collisions.ei_step_b), for comparison.
+  split    : e-e step, then a separate e-i step (Collisions.ei_step_b), for comparison;
+  implicit : the whole operator (e-e energy + pitch + momentum + e-i exchange) in one implicit solve
+             (Collisions.step_implicit_b with eps_i), the default since Test 27.
 Checks:
   (a) T_e(t), T_i(t) against Braginskii  dT_e/dt = -2 (m_e/m_p)(T_e - T_i)/tau_e(T_e),
       tau_e = 3 sqrt(m_e) T^1.5 / (4 sqrt(2 pi) n e^4 lnL)   -> first order in dt;
@@ -40,13 +42,16 @@ tend = 3 * tau_eq
 ode = solve_ivp(rhs, (0, tend), [Te0, Ti0], rtol=1e-12, atol=1e-14, dense_output=True)
 
 
-def run(dt, tend, F=None, split=False):
+def run(dt, tend, F=None, scheme='combined'):
     F = g.maxwellian_content(n, Te0)[None] if F is None else F
     Etot = np.einsum('ikj,k->i', F, g.eps) * KEV + 1.5 * n * Ti0 * KEV
     t, maxE, maxT, hist = 0.0, 0.0, 0.0, []
     while t < tend - 1e-9:
         h = min(dt, tend - t)
-        if split:
+        eps_i = Etot - np.einsum('ikj,k->i', F, g.eps) * KEV
+        if scheme == 'implicit':
+            F, _, Ts = col.step_implicit_b(F, h, ni=ni, eps_i=eps_i)
+        elif scheme == 'split':
             F, _ = col.step_b(F, h)
             F, Ts = col.ei_step_b(F, Etot - np.einsum('ikj,k->i', F, g.eps) * KEV, ni, h)
         else:
@@ -64,21 +69,21 @@ def run(dt, tend, F=None, split=False):
 
 print('\n(a) relaxation vs Braginskii (errors in T_e - T_i relative to the initial 0.8 keV)')
 print(f"{'scheme':>8} {'dt [s]':>8} {'steps':>6} {'max|dTe|':>10} {'max|dTi|':>10} {'T* vs T_i':>10} {'E err':>9}")
-for split in [False, True]:
+for lab in ['implicit', 'combined', 'split']:
   for dt in [20.0, 10.0, 5.0, 2.5, 1.25]:
-    h, F, maxE, maxT = run(dt, tend, split=split)
+    h, F, maxE, maxT = run(dt, tend, scheme=lab)
     Te_a, Ti_a = ode.sol(h[:, 0])
-    lab = 'split' if split else 'combined'
     print(f"{lab:>8} {dt:8.2f} {len(h):6d} {np.max(np.abs(h[:, 1] - Te_a)) / 0.8:10.2e} {np.max(np.abs(h[:, 2] - Ti_a)) / 0.8:10.2e}"
           f" {maxT:10.1e} {maxE:9.1e}", flush=True)
   print(f'   end (t = {tend:.0f} s): kinetic T_e = {h[-1,1]:.5f}, T_i = {h[-1,2]:.5f};  Braginskii {Te_a[-1]:.5f}, {Ti_a[-1]:.5f}')
 
 print('\n(c) stiff limit: one step, dt = 1e5 x e-folding time')
-h, F, maxE, maxT = run(1e5 * tau_eq, 1e5 * tau_eq)
-W = g.energy(F[0]); ne = F.sum()
-print(f'   T_e = {h[-1,1]:.6f}, T_i = {h[-1,2]:.6f} (common T = {0.5*(Te0+Ti0):.6f} in the continuum);  E err = {maxE:.1e}')
-Fm = g.maxwellian_content(n, h[-1, 2])
-print(f'   electrons = discrete Maxwellian at T_i: max|F - F_M|/max F = {np.max(np.abs(F[0].sum(1) - Fm.sum(1))) / Fm.max():.1e}')
+for lab in ['implicit', 'combined']:
+  h, F, maxE, maxT = run(1e5 * tau_eq, 1e5 * tau_eq, scheme=lab)
+  print(f'   {lab}:')
+  print(f'   T_e = {h[-1,1]:.6f}, T_i = {h[-1,2]:.6f} (common T = {0.5*(Te0+Ti0):.6f} in the continuum);  E err = {maxE:.1e}')
+  Fm = g.maxwellian_content(n, h[-1, 2])
+  print(f'   electrons = discrete Maxwellian at T_i: max|F - F_M|/max F = {np.max(np.abs(F[0].sum(1) - Fm.sum(1))) / Fm.max():.1e}')
 
 print('\n(d) beam 20-300 keV (2% of n) on a 1 keV core: energy lost by the beam to ions vs to electrons')
 gb = MomentumGrid(Emin_kev=1e-3, Emax_kev=1e3, dlnp=0.1, nxi=8)

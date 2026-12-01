@@ -1,0 +1,30 @@
+/Users/xianyu/Documents/research/Flare25D/proto1d/coupled.py:325: RuntimeWarning: invalid value encountered in sqrt
+  cs = np.sqrt((GAM * P + 3.0 * PE) / R)
+Traceback (most recent call last):
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/test_shock_kinetic.py", line 51, in <module>
+    st = cp.step2(st, dt)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/coupled.py", line 471, in step2
+    F, T = self.collide(rho_n, m_n, Et_n, F, dt)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/coupled.py", line 440, in collide
+    F, T, self.Tstar = self.col.step_implicit_b(F, dt, ni=ni, eps_i=eps_i)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 903, in step_implicit_b
+    Fn, Ts = self._root_warm(outer, Ti0, 1e-14, rel=1e-5, maxit=maxit)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 399, in _root_warm
+    ra, Fa = resid(Ta); rb, Fb = resid(Tb)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 896, in outer
+    Fn, Tee = self._root_warm(r_ee, self._Tee, tol, maxit=maxit)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 399, in _root_warm
+    ra, Fa = resid(Ta); rb, Fb = resid(Tb)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 875, in r_ee
+    Fn, dei = solve(T)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 866, in solve
+    X, MX = self._band_solve(o, i, dt, Ae, Be, F[i].reshape(K * J, 1))
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 810, in _band_solve
+    return self._kernel_solve(o, i, dt, Ae, Be, B, rv)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 735, in _kernel_solve
+    yz = lu.solve(np.column_stack([Bx, dt * hn]))                     # one factorisation
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py", line 723, in solve
+    xp = dc[:, None] * solve_banded((kl, ku), ab, dr[:, None] * bp, check_finite=False)
+  File "/opt/miniconda3/envs/qsl_pipeline/lib/python3.10/site-packages/scipy/linalg/_basic.py", line 640, in solve_banded
+    raise LinAlgError("singular matrix")
+numpy.linalg.LinAlgError: singular matrix

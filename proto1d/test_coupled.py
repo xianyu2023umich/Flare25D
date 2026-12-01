@@ -14,6 +14,7 @@ Usage: python test_coupled.py <outdir> [phi|nophi|B|paired|paired2|face] [order]
   face: step2 with streaming + E|| through FaceField (potential steps at faces, no phi; Test 21);
         grid from p = 0 (needed by the face field)
 """
+import os
 import sys, time
 import numpy as np
 from grid import MomentumGrid, KEV, QE
@@ -38,6 +39,8 @@ g = MomentumGrid(Emin_kev=3e-4, Emax_kev=50.0, dlnp=0.1, nxi=nxi, from_zero=(mod
 cp = CoupledB(ns, L, g) if mode == 'B' else Coupled(ns, L, g, order=order)
 cp.paired = mode in ('paired', 'paired2', 'face')
 cp.face = mode == 'face'
+if os.environ.get('LEGACY') == '1' and mode != 'B':      # pre-Test-27 physics (split e-e collisions, no ions, nu_D face lean)
+    cp.legacy()
 stepper = cp.step2 if mode in step2_modes else cp.step
 maxdef = 0.0
 maxres, maxflip = 0.0, 0

@@ -13,7 +13,7 @@ Python/NumPy, used to settle algorithms before writing the 2D Fortran code. Run 
 | `coupled.py` | (`order=1|2`: first-order upwind or MUSCL-MC + SSP-RK2 streaming; walls reflect the reconstructed face state) coupled 1D model: plasma fluid (ρ, ρu, total energy incl. W_e; Rusanov, P_e∥ from f in the momentum flux, P_e∥u in the energy flux, ion energy by subtraction) + kinetic electrons advected with the **fluid mass flux**, streaming, Fermi compression (energy-consistent), collisions, E∥ constraint, φ to n_e = ρ/m (Neumann walls, ψ pinned). |
 | `test_coupled.py` | Test 5/6 (`python test_coupled.py <outdir> [phi|nophi|B]`; `B` = face-based E∥, class `CoupledB` in `coupled.py`) |
 | `test_return_current.py` | Test 3 (`python test_return_current.py <outdir> [reservoir|zero-net|open] [phi]`) |
-| `test_ei.py` | Test 12 (`python test_ei.py`): e-i energy exchange, two-temperature relaxation vs Braginskii |
+| `test_ei.py` | Test 12 (`python test_ei.py`): e-i energy exchange, two-temperature relaxation vs Braginskii; schemes `implicit` (Test 27, the default), `combined`, `split` |
 | `test_pitch.py` | Test 13 (`python test_pitch.py`): physical pitch-angle scattering (e-e + e-i), l = 1 decay rate |
 | `test_drag.py` | Test 14 (`python test_drag.py`): beam slowing-down rate vs Spitzer |
 | `test_ugks.py` | Test 15 (`python test_ugks.py`): UGKS face flux, Lorentz gas across λ/Δx = 10⁻⁴–10², positivity |
@@ -24,7 +24,8 @@ Python/NumPy, used to settle algorithms before writing the 2D Fortran code. Run 
 | `test_conduction.py` | Test 22 (`python test_conduction.py klam [ns] [outdir]`, env `DTDIV`, `TMAX`, `NXI`, `DLNP`, `LORENTZ`): heat flux and zero-current field vs Spitzer–Härm, collisional → nonlocal |
 | `test_spitzer0d.py` | Test 23: the Spitzer problem in one cell — σ, thermal force β, κ of the collision operator alone |
 | `Collisions.step_implicit_b` | Test 24: energy + pitch + momentum return in one implicit solve per cell (`COLL=implicit` in `test_conduction.py`; second table of `test_spitzer0d.py`) |
-| `Collisions(mshape='kernel')` | Test 26: exact linearised field-particle e-e term (Rosenbluth potentials as running integrals I₃, I₅, J₀), solved in an augmented banded system; κ 3.144, β 0.702 in 0D (`MSHAPE=kernel` in `test_conduction.py`) |
+| `Coupled.legacy()` | Test 27: the defaults are now `coll='implicit'`, `ei=True`, `face_lean=True`, `mshape='kernel'`; `legacy()` (env `LEGACY=1` in the tests) restores split e-e collisions, no ions, ν_D face lean, nus shape. Regression: `out/defaults/run_all.sh` |
+| `Collisions(mshape='kernel')` | Test 26 (default since Test 27): exact linearised field-particle e-e term (Rosenbluth potentials as running integrals I₃, I₅, J₀), solved in an augmented banded system; κ 3.144, β 0.702 in 0D (`MSHAPE=kernel` in `test_conduction.py`) |
 | `plot_conduction.py` | Figure for Tests 22–23 → `out/conduction.png` |
 | `diag_beam_swing.py` (+ `test_beam_face_setup.py`) | Test 19 diagnostic: E∥ at every face every step, n0 = 1e9 → `out/beam_swing.npz` |
 | `test_beam_face.py` | Test 19 (`python test_beam_face.py [outdir]`): beam + return current with the face potential steps, open ends |
@@ -544,7 +545,47 @@ Identical at dt = 0.5, 5, 50 τ. The remaining −1–2% in κ converges with pi
 
 The kernel operator's local values are 0.983 (q) and 0.995 (E). The collisional end now sits on Spitzer–Härm to 1.5%, at any dt from 0.055 τ to 55 τ, with exact number and energy. The nonlocal suppression is less strong than before (0.80 vs 0.72 at k λ = 0.1), as expected: the old operator was already 11% low locally. The +3.5% at dt ≈ τ seen in Test 25 is gone (0.982 at 0.55 τ). `out/conduction.png` panels a–c show the kernel runs.
 
-**Still open.** Not the default yet (`mshape='kernel'`, `step_implicit_b`, `ff.lean`). The split path (`energy_step_b` + `pitch_step_b`) still uses the nus shape. e-i energy exchange is not inside the implicit step.
+**Still open (then).** Not the default yet (`mshape='kernel'`, `step_implicit_b`, `ff.lean`); made the default in Test 27. The split path (`energy_step_b` + `pitch_step_b`) still uses the nus shape. e-i energy exchange is not inside the implicit step.
+
+## Test 27: the new physics becomes the default (`Coupled`, `Collisions`; `out/defaults/run_all.sh`) — passed
+
+**What changed.** The fixes of Tests 24–26 are now the defaults everywhere. The old path stays available as `cp.legacy()` (env `LEGACY=1` in the test scripts).
+| | before (legacy) | default now |
+|---|---|---|
+| collision step | split: e-e energy, then pitch, momentum returned after | `step_implicit_b`: one implicit solve per cell |
+| e-e momentum return | fixed shape h ∝ ν_s v f_M ξ (`mshape='nus'`) | exact field-particle kernel (`mshape='kernel'`) |
+| ions in the coupled code | none (`ei = False`: no e-i deflection, no e-i energy exchange) | e-i deflection + e-i energy exchange (`ei = True`) |
+| face lean (Test 25) | ν_D only | full operator (`face_lean = True`) |
+The split steps (`energy_step_b`, `pitch_step_b`) still use the nus shape, since the kernel only exists inside the implicit solve.
+
+**e-i energy exchange inside the implicit step.** `step_implicit_b(F, dt, ni, eps_i)` now carries the Test 12 e-i p-flux (towards the ion temperature T*) in the same matrix as e-e energy, pitch and the kernel. Two nested roots, as in Test 12: inner T_ee (the e-e part keeps W_e exact), outer T* = T_i0 − ΔW_e/(1.5 n_i). The momentum rate uses the e-e coefficients only (e-i energy exchange is not an e-e momentum source). Test 12 with the new step reproduces the combined e-e + e-i solver of Test 12 to every printed digit: errors 5.70e-2 … 1.00e-2 at Δt = 20 … 1.25 s, stiff limit T_e = 0.601692, T_i = 0.600775, energy error 0.
+
+**Speed.** The kernel step was ~100× slower than the split step on the beam test. Two fixes:
+- *Warm-start root.* The previous step's ratio T/T_ν gives a guess; the bracket starts at ±2×10⁻⁵ around it and widens ×8 on the side that fails. Energy is still exact by the convex combination of the two bracket solutions. 2 solves per cell-step without ions, 6–10 with ions (two nested roots).
+- *Sparsity pattern cached* (shapes, permutation, band indices), only the values rebuilt each call.
+
+**Two bugs found by the regression runs.**
+1. *The kernel system was nearly singular on most grids.* Its coupling coefficients span ~40 decades (k₅ ~ 10⁻²⁸ to k_J ~ 10¹³). One row-then-column scaling (Test 26) left cond ~ 5×10¹⁸ except on the Test 26 and beam grids, which happened to be fine; elsewhere a Maxwellian came back wrong by 30–100% and the shock, hot-spot and e-i runs crashed. Fix: **Ruiz equilibration** (iterated row and column scaling until every row and column max is ~1), cached per cell and dt. Maxwellian fixed point now 10⁻¹⁴ on every grid. The Test 26 numbers are unchanged (their grid was not affected).
+2. *The kernel's background included the beam.* The field-particle term linearises around a Maxwellian f_M, but the code used the cell's actual speed distribution N(v) for f_M. With a beam in N, part of the momentum the beam loses to drag was handed back to the beam itself: the beam flux at the first cell came out at 1.31× the injected flux, and E∥ rose to 1.68 × eΓ/σ. Fix: f_M is the cell's discrete Maxwellian with the same n and W (also used for the rank-one momentum cleanup). 0D values unchanged (the background there is Maxwellian).
+
+**Regression** (`out/defaults/`, logs of the runs before bug 2 in `out/defaults/pre_bgfix/`):
+| test | before (legacy) | default now |
+|---|---|---|
+| 0D Spitzer σ / β / κ (`test_spitzer0d.py`) | 1.736 / 0.609 / 2.843 | 1.952 / 0.702 / 3.144 |
+| Test 12 e-i relaxation, Δt = 20 s, T_e error | 5.70e-2 (combined solver) | 5.70e-2 |
+| Test 11 shock, e-i on: T_e/T_i, W_eff, r | 0.8227, 0.3412, 2.7156 | 0.8234, 0.3418, 2.7157 |
+| Test 19 beam, σ / Spitzer at n0 = 10¹⁰ / 10⁹ | 0.91 / 0.86 | **1.00 / 0.96** |
+| Test 19 E∥ / (eΓ_beam/σ), n0 = 10¹⁰ | 0.963 (0.941–1.007) | 0.949 (0.930–0.996) |
+| Test 19 E∥ / (eΓ_beam/σ), n0 = 10⁹ | 0.994 (0.970–1.067) | 0.992 (0.959–1.078) |
+| Test 19 drop along the loop, 10¹⁰ / 10⁹ | 1.81 / 0.20 kV | 1.65 / 0.18 kV |
+| Test 19 current / charge / energy closure | 4e-17 / 2e-14 / 1e-15 | 4e-17 / 2e-15 / 1.5e-15 |
+| Test 21 hot spot, energy / mass, 1 s | 1e-15 / 2e-16 | 7e-16 / 4e-16 |
+| Test 21 E∥ / (−∂P_e∥/∂s / en) | 1.00–1.01 | **1.68–1.73** (see below) |
+| Test 21 T_e peak / max\|u\| / T_i max, 1 s | 0.447 keV / 12.4 km/s / 0.2006 keV | 0.464 keV / 15.5 km/s / 0.216 keV |
+| Test 26 conduction, k λ = 10⁻² / 10⁻³ (q/q_SH, E/E_Br) | 0.9816, 0.9914 / 0.9859, 0.9925 | identical |
+| wall time: hot spot / beam 10⁹ | 1100 s / 1790 s | 4200 s / 3980 s |
+- **Hot spot: E∥ now includes the thermal force.** The old coupled default had no ions at all, so nothing took momentum from the electrons and E∥ had to equal −∂P_e∥/∂s/(en) exactly. With e-i collisions the electrons also feel the friction of the heat-flux-carrying distribution, and the field rises by the thermal force. The excess E∥ + ∂P_e∥/∂s/(en) divided by Braginskii's −0.71 ∂T_e/∂s / e: median 0.86 at 0.05 s, 0.91 at 0.25 s, **0.97 at 1 s** over the gradient region (λ_e/w ~ 0.2–0.7, so somewhat nonlocal early, as expected). The hotter peak and faster flow follow: e-i collisions lower the conductivity, and the thermal force pushes the plasma.
+- Beam: the conductivity now matches Spitzer (the old 9–14% deficit was the nus shape's σ, Test 23), and the Ohm check passes against that σ.
 
 ## Lessons so far (1D tests + shock tests)
 1. **Exact conservation with implicit operators:** solve implicitly, then re-apply the result as a flux divergence → telescoping, round-off number conservation. Exact energy for self-collisions via a scalar root-find on the operator temperature.
@@ -582,3 +623,5 @@ The kernel operator's local values are 0.983 (q) and 0.995 (E). The collisional 
 33. **Operator splitting has a steady-state error ∝ dt, not only a transient one.** Two implicit relaxations in sequence have steady state S/(a + b + ab Δt); a correction applied after an implicit step (the momentum return) caps what one step can do and turns a rate into a ceiling (σ ∝ dt). Put every fast process in one implicit solve, with corrections written as rates; check by running the steady-state test at dt = 0.5, 5, 50 τ — the answer must not move.
 34. **In a step-integrated face flux, every piece of the flight statistics must use the same collision physics.** The free-flight lean (⟨t e^(−νt)⟩) and the collided lean (C) add up to (1 − A)/ν; replacing only one of them with the full operator leaves an error that decays as 1/(ν dt), large exactly where heat is carried. Replace ν⁻¹ in their sum: (1 − A)·L⁻¹S.
 35. **Conserving a total is not the same as getting the physics right.** The fixed momentum-return shape gave back exactly the right momentum and still cost 11% in κ, because the return shape is part of the transport. The exact field-particle term looks dense (every speed couples to every speed), but it is three running integrals; carrying them as unknowns keeps the implicit system banded.
+36. **Test on more than the grid you developed on.** The kernel solve was nearly singular on most grids, and its 0D and conduction results were right only because their grid happened to scale well. The same goes for the background: a linearisation around f_M must use a Maxwellian, not "whatever is in the cell", or a beam answers its own drag. Both only showed when the new default met the beam, shock and hot-spot tests.
+37. **A diagnostic that passed may have passed for the wrong reason.** Test 21's E∥ = −∇P/(en) to 1% looked like a precise check, but it held because the coupled code had no ions. Adding the real physics broke the identity by exactly the Braginskii thermal force.

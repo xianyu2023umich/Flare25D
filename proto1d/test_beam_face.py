@@ -20,7 +20,9 @@ Checks
              (uniform plasma, an imposed small current at every face, E|| from the face solve)
   * beam:    energy lost to E|| over the loop, background heating
 Cases: n0 = 1e10 (thermal mean free path / cell = 0.3) and n0 = 1e9 (2.7), beam flux / n0 equal.
-Usage: python test_beam_face.py [outdir]   (env SLOPE_U=hybrid|lag|estimate, ONLY=1e10|1e9)
+Usage: python test_beam_face.py [outdir]   (env SLOPE_U=hybrid|lag|estimate, ONLY=1e10|1e9,
+       LEGACY=1: the Test 19 physics (split collisions, fixed momentum-return shape, nu_D-only face lean);
+       default since Test 27: combined implicit collision step with the field-particle kernel + full face lean)
 """
 import os
 import sys
@@ -43,9 +45,22 @@ hi = g.eps > 10.0
 print(f'grid {g.nk} x {g.nxi}, {ns} cells, dt = {dt:.2e} s')
 
 
+LEGACY = os.environ.get('LEGACY') == '1'
+if LEGACY:
+    cp.legacy()
+
+
 def collide(F, ni):
+    if not LEGACY:
+        return col.step_implicit_b(F, dt, ni=ni)                         # ions at rest: deflection only
     F, T = col.energy_step_b(F, dt)
     return col.pitch_step_b(F, dt, T, ni=ni), T
+
+
+def face_field(ni, **kw):
+    ff = FaceField(cp, **kw)
+    ff.lean = None if LEGACY else dict(col=col, ni=ni)
+    return ff
 
 
 def beam_content(Fb):
@@ -77,7 +92,7 @@ def conductivity(n0, G0=None, tend=None):
         tend = 30.0 / (2.91e-6 * n0 * col.lnL * (1e3 * T0)**-1.5)
     F = n0 * np.ones(ns)[:, None, None] * g.maxwellian_content(1.0, T0)[None]
     ni = n0 * np.ones(ns)
-    ff, U = FaceField(cp), None
+    ff, U = face_field(ni), None
     for _ in range(int(tend / dt)):
         ff.ghosts = (F[0].copy(), F[-1].copy())
         dF, U = ff.solve(F, dt, col.nuD_cells(F, None, ni), Us=U, target=np.full(ns + 1, G0))
@@ -106,7 +121,7 @@ for n0, Fb, tend in CASES:
     ni = n0 * np.ones(ns)
     Bc = beam_content(Fb)
     Res = reservoir(n0)
-    ff, U = FaceField(cp, slope_U=os.environ.get('SLOPE_U', 'hybrid')), None
+    ff, U = face_field(ni, slope_U=os.environ.get('SLOPE_U', 'hybrid')), None
     nst = int(round(tend / dt))
     res_cur = res_E = dn = 0.0
     work = 0.0

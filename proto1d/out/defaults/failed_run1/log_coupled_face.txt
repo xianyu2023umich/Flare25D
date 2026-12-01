@@ -1,0 +1,19 @@
+t=0.050s  steps=79  energy err=0.00e+00  mass err=6.07e-16  max|ne-ni|/n0 (run)=7.44e-15  dln s_i in [-8.59e-05, 4.23e-03]  face flux resid/(n0 vT)=2.8e-18  exch res=8.1e-16 flips=21 rk-defect/Et=8.9e-09  max|u|=2.67e+05 cm/s  (363s)
+t=0.100s  steps=157  energy err=3.37e-16  mass err=6.07e-16  max|ne-ni|/n0 (run)=7.44e-15  dln s_i in [-2.19e-04, 8.38e-03]  face flux resid/(n0 vT)=4.6e-18  exch res=9.5e-16 flips=21 rk-defect/Et=8.9e-09  max|u|=4.37e+05 cm/s  (640s)
+t=0.250s  steps=394  energy err=3.37e-16  mass err=4.05e-16  max|ne-ni|/n0 (run)=8.58e-15  dln s_i in [-2.68e-04, 2.09e-02]  face flux resid/(n0 vT)=4.6e-18  exch res=1.1e-15 flips=21 rk-defect/Et=8.9e-09  max|u|=7.92e+05 cm/s  (1522s)
+/Users/xianyu/Documents/research/Flare25D/proto1d/efield_face.py:35: RuntimeWarning: overflow encountered in multiply
+  return np.where(a * b > 0, np.sign(a) * np.minimum(np.minimum(2 * abs(a), 2 * abs(b)), 0.5 * abs(a + b)), 0.0)
+/Users/xianyu/Documents/research/Flare25D/proto1d/collisions.py:834: RuntimeWarning: overflow encountered in multiply
+  X, _ = self._band_solve(o, i, dtb, Ae, Be, -dtb * S4[i].reshape(K * J, -1))
+Traceback (most recent call last):
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/test_coupled.py", line 64, in <module>
+    st = stepper(st, dt, use_phi=use_phi)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/coupled.py", line 467, in step2
+    F, Et_n, st = self._face_step(F, Et_n, rho_n, dt, st)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/coupled.py", line 503, in _face_step
+    dF, self.ff_U = self.ff.solve(F, dt, self.col.nuD_cells(F, None, ni), Us=self.ff_U, passes=getattr(self, 'face_passes', 1))
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/efield_face.py", line 344, in solve
+    dF, Us = self._solve(F, dt, nuD, Us, target, **kw)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/efield_face.py", line 382, in _solve
+    raise RuntimeError('E|| bracket failed')
+RuntimeError: E|| bracket failed

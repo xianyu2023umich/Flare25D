@@ -47,7 +47,13 @@ class Coupled:
         self.ns, self.L, self.g = ns, L, g
         self.ds = L / ns
         self.sc = (np.arange(ns) + 0.5) * self.ds
-        self.col = Collisions(g, lnL)
+        self.col = Collisions(g, lnL)                  # mshape='kernel' by default (Test 26)
+        # physics defaults (Test 27): the whole collision operator in one implicit step with the ions in it
+        # (e-i deflection and energy exchange), and the full-operator face lean in face mode.
+        # legacy() restores the pre-Test-27 setting (split e-e steps, no ions, nu_D-only face lean).
+        self.coll = 'implicit'
+        self.ei = True
+        self.face_lean = True
         self.ef = EField(g)
         self.mirror = np.arange(g.nxi)[::-1]
         self.pos = g.xi1 > 0
@@ -407,18 +413,33 @@ class Coupled:
         Fp = np.maximum(F, 1e-300)
         return -np.sum(F * np.log(Fp / vol[None]), axis=(1, 2))
 
+    def legacy(self):
+        """Pre-Test-27 physics, to reproduce the archived logs of Tests 1-26: split e-e collision steps
+        with the fixed momentum-return shape, no ions in the collisions, nu_D-only face lean."""
+        self.coll, self.ei, self.face_lean = 'split', False, False
+        self.col.mshape = 'nus'
+        return self
+
     def collide(self, rho, m, Et, F, dt):
-        """Collisions. Default: e-e only (Collisions.step_b, W_e unchanged). With self.ei = True:
-        e-e + e-i exchange in one implicit solve (Collisions.step_ei_b). Et is untouched: what the
-        electrons gain or lose comes out of eps_i, which is defined by subtraction. Opt-in so the
-        earlier partition tests stay reproducible."""
-        if not getattr(self, 'ei', False):
-            return self.col.step_b(F, dt)
+        """Collisions. Default (coll = 'implicit', Test 27): Collisions.step_implicit_b, the whole operator
+        (e-e energy, e-e + e-i deflection, e-e momentum return by the field-particle kernel, e-i energy
+        exchange) in one implicit solve per cell; any dt. With ei = False the ions are left out.
+        coll = 'split' (legacy): e-e only (Collisions.step_b), or e-e + e-i energy (Collisions.step_ei_b)
+        followed by e-e pitch with ei = True.
+        Et is untouched: what the electrons gain or lose comes out of eps_i, defined by subtraction."""
         g = self.g
+        ei = getattr(self, 'ei', False)
+        if getattr(self, 'coll', 'split') == 'implicit' and not ei:
+            return self.col.step_implicit_b(F, dt)
+        if not ei:
+            return self.col.step_b(F, dt)
         ni = rho / MTOT
         W = np.einsum('ikj,k->i', F, g.eps) * KEV
         eps_i = Et - 0.5 * m**2 / rho - W
-        F, T, self.Tstar = self.col.step_ei_b(F, eps_i, ni, dt)
+        if getattr(self, 'coll', 'split') == 'implicit':
+            F, T, self.Tstar = self.col.step_implicit_b(F, dt, ni=ni, eps_i=eps_i)
+        else:
+            F, T, self.Tstar = self.col.step_ei_b(F, eps_i, ni, dt)
         self.ei_dW = np.einsum('ikj,k->i', F, g.eps) * KEV - W            # erg/cm^3, >0: ions -> electrons
         return F, T
 
@@ -477,6 +498,7 @@ class Coupled:
             self.ff = FaceField(self, slope_U=getattr(self, 'face_slope', 'hybrid'))
             self.ff_U = None
         ni = rho_n / MTOT if getattr(self, 'ei', False) else None
+        self.ff.lean = dict(col=self.col, ni=ni) if getattr(self, 'face_lean', False) else None   # Test 25
         Wb = np.einsum('ikj,k->i', F, g.eps) * KEV
         dF, self.ff_U = self.ff.solve(F, dt, self.col.nuD_cells(F, None, ni), Us=self.ff_U, passes=getattr(self, 'face_passes', 1))
         F = F + dF

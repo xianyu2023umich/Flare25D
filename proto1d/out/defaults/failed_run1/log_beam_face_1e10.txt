@@ -1,0 +1,15 @@
+grid 92 x 16, 50 cells, dt = 4.27e-04 s
+
+n0 = 1e+10: sigma(code) = 2.412e+16 s^-1 at T = 0.200 keV;  Spitzer (Z=1) 2.423e+16  (ratio 1.00)   [341 s]
+/Users/xianyu/Documents/research/Flare25D/proto1d/efield_face.py:177: RuntimeWarning: overflow encountered in exp
+  np.exp(ss * (x - mk)) * np.expm1(ss * (y - x)) / ss)
+/Users/xianyu/Documents/research/Flare25D/proto1d/efield_face.py:177: RuntimeWarning: invalid value encountered in multiply
+  np.exp(ss * (x - mk)) * np.expm1(ss * (y - x)) / ss)
+Traceback (most recent call last):
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/test_beam_face.py", line 132, in <module>
+    dF, U = ff.solve(F, dt, col.nuD_cells(F, None, ni), Us=U)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/efield_face.py", line 344, in solve
+    dF, Us = self._solve(F, dt, nuD, Us, target, **kw)
+  File "/Users/xianyu/Documents/research/Flare25D/proto1d/efield_face.py", line 382, in _solve
+    raise RuntimeError('E|| bracket failed')
+RuntimeError: E|| bracket failed

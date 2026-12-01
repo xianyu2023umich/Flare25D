@@ -1,0 +1,12 @@
+k lambda = 0.01: L = 2.267e+10 cm, lambda/ds = 0.10, tau = 5.44e-02 s, dt = 0.55 tau, 364 steps to 200 tau;  grid 83 x 16, 32 cells
+  t =    19.8 tau  q/q_SH = 0.9833 (cell moment 0.9845)  E/E_Br = 0.9914  dT/dT0 = 0.9963  mass -2.2e-16  energy +1.0e-13  max|net flux|/(n vT) 1.9e-28   [21 s]
+  t =    39.6 tau  q/q_SH = 0.9818 (cell moment 0.9792)  E/E_Br = 0.9914  dT/dT0 = 0.9922  mass +0.0e+00  energy +2.6e-13  max|net flux|/(n vT) 1.5e-28   [42 s]
+  t =    59.4 tau  q/q_SH = 0.9818 (cell moment 0.9791)  E/E_Br = 0.9914  dT/dT0 = 0.9881  mass +0.0e+00  energy +4.2e-13  max|net flux|/(n vT) 1.9e-28   [63 s]
+  t =    79.2 tau  q/q_SH = 0.9817 (cell moment 0.9791)  E/E_Br = 0.9914  dT/dT0 = 0.9840  mass +0.0e+00  energy +5.8e-13  max|net flux|/(n vT) 8.9e-29   [83 s]
+  t =    99.0 tau  q/q_SH = 0.9817 (cell moment 0.9790)  E/E_Br = 0.9914  dT/dT0 = 0.9800  mass +2.2e-16  energy +7.3e-13  max|net flux|/(n vT) 1.9e-28   [104 s]
+  t =   118.8 tau  q/q_SH = 0.9817 (cell moment 0.9790)  E/E_Br = 0.9914  dT/dT0 = 0.9759  mass +2.2e-16  energy +8.8e-13  max|net flux|/(n vT) 8.7e-29   [127 s]
+  t =   138.6 tau  q/q_SH = 0.9816 (cell moment 0.9790)  E/E_Br = 0.9914  dT/dT0 = 0.9719  mass +0.0e+00  energy +1.0e-12  max|net flux|/(n vT) 1.2e-28   [148 s]
+  t =   158.4 tau  q/q_SH = 0.9816 (cell moment 0.9789)  E/E_Br = 0.9914  dT/dT0 = 0.9679  mass +2.2e-16  energy +1.2e-12  max|net flux|/(n vT) 2.1e-28   [169 s]
+  t =   178.2 tau  q/q_SH = 0.9816 (cell moment 0.9789)  E/E_Br = 0.9914  dT/dT0 = 0.9639  mass +2.2e-16  energy +1.3e-12  max|net flux|/(n vT) 1.6e-28   [189 s]
+  t =   198.1 tau  q/q_SH = 0.9815 (cell moment 0.9789)  E/E_Br = 0.9914  dT/dT0 = 0.9599  mass +2.2e-16  energy +1.5e-12  max|net flux|/(n vT) 1.9e-28   [209 s]
+RESULT IMPLICIT FACEFULL KERNEL klam 0.01 ns 32 nxi 16 dlnp 0.1 dt 0.55 tau: q/q_SH = 0.9816 (spread 9.9e-05, cell moment 0.9789)  E/E_Br = 0.9914 (spread 1.5e-06)   [212 s]
