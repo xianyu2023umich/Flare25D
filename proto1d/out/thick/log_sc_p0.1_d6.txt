@@ -1,0 +1,20 @@
+Test 28 thick target [sc_n100_x16_p0.1_d6]: grid 106 x 16, 100 cells, ds = 2.0e+07 cm, dt = 3.02e-04 s, n 1.0e+10-2.0e+14, column 2.00e+22 cm^-2, T = 0.1 keV, delta = 6.0, scattering, implicit kernel
+  stopping column of E2 = 400 keV (mu0 = 0.990): 1.71e+22 cm^-2
+  t = 0.030 s  <nVF> / Brown (bins 24-320 keV): median 0.0104, range 0.0026-0.0600;  electrons in target / injected - 1 = -2.8e-08;  min F / n -4.4e-25   [136 s]
+  t = 0.060 s  <nVF> / Brown (bins 24-320 keV): median 0.0206, range 0.0109-0.1173;  electrons in target / injected - 1 = -2.7e-08;  min F / n -3.3e-25   [270 s]
+  t = 0.090 s  <nVF> / Brown (bins 24-320 keV): median 0.1963, range 0.0701-1.4665;  electrons in target / injected - 1 = -3.1e-09;  min F / n -3.0e-25   [406 s]
+  t = 0.120 s  <nVF> / Brown (bins 24-320 keV): median 1.4271, range 0.2392-1.4768;  electrons in target / injected - 1 = -2.8e-08;  min F / n -3.6e-25   [509 s]
+  t = 0.150 s  <nVF> / Brown (bins 24-320 keV): median 1.4390, range 0.8610-1.4768;  electrons in target / injected - 1 = -1.1e-08;  min F / n -4.4e-25   [572 s]
+  t = 0.180 s  <nVF> / Brown (bins 24-320 keV): median 1.4488, range 1.4284-1.4768;  electrons in target / injected - 1 = -1.5e-08;  min F / n -4.6e-25   [630 s]
+  t = 0.209 s  <nVF> / Brown (bins 24-320 keV): median 1.4543, range 1.4284-1.4768;  electrons in target / injected - 1 = -2.7e-08;  min F / n -6.8e-25   [690 s]
+  t = 0.239 s  <nVF> / Brown (bins 24-320 keV): median 1.4543, range 1.4284-1.4768;  electrons in target / injected - 1 = -1.5e-08;  min F / n -7.9e-25   [749 s]
+  t = 0.269 s  <nVF> / Brown (bins 24-320 keV): median 1.4543, range 1.4285-1.4769;  electrons in target / injected - 1 = -2.9e-08;  min F / n -1.1e-24   [808 s]
+  t = 0.299 s  <nVF> / Brown (bins 24-320 keV): median 1.4544, range 1.4286-1.4770;  electrons in target / injected - 1 = -2.5e-08;  min F / n -6.9e-25   [868 s]
+  t = 0.300 s  <nVF> / Brown (bins 24-320 keV): median 1.4544, range 1.4286-1.4770;  electrons in target / injected - 1 = -2.6e-08;  min F / n -6.8e-25   [870 s]
+/Users/xianyu/Documents/research/Flare25D/proto1d/test_thick_target.py:232: RuntimeWarning: divide by zero encountered in divide
+  print(f'RESULT {tag}: <nVF>/Brown median {np.median((nvf / nvf_bin_exact)[sel]):.4f}; HXR(BH) / Brown {np.median((I_bh / I_bh_x)[m]):.4f}; '
+
+HXR (25-150 keV): code / Brown, Bethe-Heitler: median 1.5130 (range 1.4825-1.5431);  vs Brown on the same bins: 1.4506
+  photon index gamma: code 5.287, Brown 5.275 (Bethe-Heitler);  Kramers: code 5.245, Brown 5.229, delta - 1 = 5.000
+  energy flux > 2.0 keV falls to half the injected at N = 5.741e+19 cm^-2 (cold target, no scattering: 7.439e+19)
+RESULT sc_n100_x16_p0.1_d6: <nVF>/Brown median 1.4544; HXR(BH) / Brown 1.5130; gamma 5.287 vs 5.275; N_half 5.741e+19 vs 7.439e+19

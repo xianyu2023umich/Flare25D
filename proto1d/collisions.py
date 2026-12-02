@@ -667,7 +667,6 @@ class Collisions:
         """mshape='kernel': solve (I - dt (E + P + M)) X = B for cell i with the field-particle kernel.
         Unknowns [X (K*J), I3 (K), I5 (K), J0 (K)], ordered per speed bin -> banded LU (equilibrated) + Sherman-Morrison for the
         rank-one momentum fix. Returns X (K*J, nr) and M X (K*J, nr)."""
-        from scipy.linalg import solve_banded
         g, K, J = self.g, o['K'], o['J']
         kn = o['kern']
         v, xi, wj = g.v, g.xi1, kn['wj']
@@ -738,15 +737,69 @@ class Collisions:
         else:
             dr, dc = self._ruiz(aV, R_, C_, n)
             cache[key] = (dr, dc)
-        ab = np.bincount(pat['bidx'], V_ * dr[R_] * dc[C_], minlength=nb * n).reshape(nb, n)   # LAPACK band storage
-        class _LU:                                                     # solves the original (unpermuted) system
-            @staticmethod
-            def solve(b):
-                b2 = b.reshape(n, -1)
-                bp = np.empty_like(b2); bp[perm] = b2
-                xp = dc[:, None] * solve_banded((kl, ku), ab, dr[:, None] * bp, check_finite=False)
-                return xp[perm].reshape(b.shape)
-        lu = _LU
+        # LAPACK band LU of the equilibrated augmented matrix, factored once (dgbtrf storage: kl extra rows on top)
+        from scipy.linalg.lapack import dgbtrf, dgbtrs
+        abf = np.zeros((2 * kl + ku + 1, n))
+        abf[kl:] = np.bincount(pat['bidx'], V_ * dr[R_] * dc[C_], minlength=nb * n).reshape(nb, n)
+        lub, piv, info = dgbtrf(abf, kl, ku)
+
+        def prec(bx):
+            """approximate inverse on the X block: augmented band solve with zero right-hand side in the
+            integral rows. Exact in exact arithmetic, but the augmented matrix is far worse conditioned than
+            the physical one (cond ~1e30 vs ~1e7: the running integrals span ~45 decades and nearly cancel),
+            so on long speed grids at dt >> tau it can be wrong by O(1): used as a preconditioner only."""
+            bp = np.zeros((n, bx.shape[1])); bp[perm[:KJ]] = bx
+            xp, _ = dgbtrs(lub, kl, ku, dr[:, None] * bp, piv)
+            return (dc[:, None] * xp)[perm[:KJ]]
+
+        c4 = 3.0 / (4.0 * np.pi)
+        def integrals(Xc):
+            """running integrals I3, I5, J0 of X (K*J, nr): the recurrences of the matrix, by cumulative sums"""
+            aa = (Xc.reshape(K, J, -1) * xi[None, :, None]).sum(1)
+            t3 = 0.5 * c4 * aa * v[:, None]; t5 = 0.5 * c4 * aa * v[:, None]**3; tj = 0.5 * c4 * aa / v[:, None]**2
+            I3 = np.cumsum(t3, 0); I3[1:] += np.cumsum(t3, 0)[:-1]
+            I5 = np.cumsum(t5, 0); I5[1:] += np.cumsum(t5, 0)[:-1]
+            Jr = np.cumsum(tj[::-1], 0)[::-1]; J0 = Jr.copy(); J0[:-1] += Jr[1:]
+            return aa, I3, I5, J0
+
+        def field(Xc):
+            """R X (K*J, nr) and the full augmented vector [X, I3, I5, J0]"""
+            aa, I3, I5, J0 = integrals(Xc)
+            Rk = kn['kx'][i][:, None] * aa + kn['k3'][i][:, None] * I3 + kn['k5'][i][:, None] * I5 + kn['kj'][i][:, None] * J0
+            return (Rk[:, None, :] * wj[None, :, None]).reshape(KJ, -1), np.concatenate([Xc, I3, I5, J0])
+
+        def matvec(Xc):
+            """(I - dt (E + P + R)) X, exactly as the matrix, without the augmented unknowns"""
+            out = np.empty_like(Xc)
+            for col in range(Xc.shape[1]):
+                out[:, col] = Xc[:, col] - dt * self._rate(o, i, Xc[:, col].reshape(K, J), Ae, Be).ravel()
+            return out - dt * field(Xc)[0]
+
+        def gmres(bx, tol=1e-13, maxit=40):
+            """right-preconditioned GMRES, one column at a time (usually 1 iteration: prec exact to ~1e-13)"""
+            X = np.zeros_like(bx)
+            for col in range(bx.shape[1]):
+                b0 = bx[:, col:col + 1]; nb0 = np.linalg.norm(b0)
+                if nb0 == 0.0:
+                    continue
+                x0 = prec(b0); rres = b0 - matvec(x0)
+                beta = np.linalg.norm(rres)
+                Vk = [rres / max(beta, 1e-300)]; Zk = []; Hm = np.zeros((maxit + 1, maxit)); its = 0
+                while beta > tol * nb0 and its < maxit:
+                    zj = prec(Vk[its]); Zk.append(zj); w = matvec(zj)
+                    for m_ in range(its + 1):
+                        Hm[m_, its] = float(Vk[m_].T @ w); w = w - Hm[m_, its] * Vk[m_]
+                    Hm[its + 1, its] = np.linalg.norm(w); Vk.append(w / max(Hm[its + 1, its], 1e-300)); its += 1
+                    e1 = np.zeros(its + 1); e1[0] = beta
+                    yls = np.linalg.lstsq(Hm[:its + 1, :its], e1, rcond=None)[0]
+                    if np.linalg.norm(Hm[:its + 1, :its] @ yls - e1) <= tol * nb0:
+                        break
+                if its:
+                    x0 = x0 + sum(yls[m_] * Zk[m_] for m_ in range(its))
+                X[:, col:col + 1] = x0
+                self.gmres_its = max(getattr(self, 'gmres_its', 0), its)
+            return X
+
         # R as a linear map of the extended unknowns, and m.R
         m = (self.pk[:, None] * xi[None, :]).ravel()
         mw = (self.pk[:, None] * xi[None, :] * wj[None, :]).sum(1)          # sum_j m_kj w_j per speed bin
@@ -754,11 +807,12 @@ class Collisions:
         qR[:KJ] = (mw * kn['kx'][i])[:, None].repeat(J, 1).ravel() * np.tile(xi, K)
         qR[KJ:KJ + K] = mw * kn['k3'][i]; qR[KJ + K:KJ + 2 * K] = mw * kn['k5'][i]; qR[KJ + 2 * K:] = mw * kn['kj'][i]
         q = qR.copy(); q[:KJ] += r
-        hn = np.zeros(n); hn[:KJ] = o['h'][i].ravel() / o['mh'][i]
-        Bx = np.zeros((n, B.shape[1])); Bx[:KJ] = B
-        yz = lu.solve(np.column_stack([Bx, dt * hn]))                     # one factorisation
+        hn = o['h'][i].ravel() / o['mh'][i]
+        yx = gmres(np.column_stack([B, dt * hn]))
+        yz = field(yx)[1]                                                  # full vectors [X, I3, I5, J0]
         y, z = yz[:, :-1], yz[:, -1]
         Z = y - np.outer(z, q @ y) / (1.0 + q @ z)
+        hn = np.concatenate([hn, np.zeros(3 * K)])
         # M X = R - hn (r.X + m.R)
         Rx = np.zeros((KJ, B.shape[1]))
         aX = (Z[:KJ].reshape(K, J, -1) * xi[None, :, None]).sum(1)          # (K, nr)
