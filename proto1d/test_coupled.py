@@ -26,9 +26,10 @@ use_phi = mode in ('phi', 'paired', 'paired2')
 step2_modes = ('paired2', 'face')
 order = int(sys.argv[3]) if len(sys.argv) > 3 else 1
 tag = mode + (f'_o{order}' if order != 1 else '')
-L, n0, Ti0 = 2e9, 1e10, 0.2
+L, n0, Ti0 = 2e9, float(os.environ.get('N0', 1e10)), 0.2     # env N0: density (default 1e10)
 ns = int(sys.argv[4]) if len(sys.argv) > 4 else 200
 if ns != 200: tag += f'_n{ns}'
+if n0 != 1e10: tag += f'_N{n0:.0e}'
 w, Th = 1e8, 0.8
 tend = float(sys.argv[5]) if len(sys.argv) > 5 else 1.0
 nxi = int(sys.argv[6]) if len(sys.argv) > 6 else 32

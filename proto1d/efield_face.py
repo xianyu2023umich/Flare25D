@@ -54,6 +54,8 @@ class FaceField:
         self.remap = remap
         self.slope_U = slope_U
         self.relax = relax
+        self.utol = 0.0                                # >0: stop when the bracket is narrower than utol*T (1e-7 moved E by 2e-4 over 79 Test-21 steps; off)
+        self.hrel = 1e-2                               # half-width of the first bracket around the previous U, in T (widened x4 until it brackets)
         self.ee = eps_kev(g.pe)                        # energy edges of the bins (0 if the grid starts at p = 0)
         self.tilt_fallback = 0
         J = g.nxi
@@ -367,7 +369,7 @@ class FaceField:
             return (Gam - tgt * dt / ds) / (dt / ds), (Gp + Gm) / (dt / ds) + 1e-300
 
         Tg = self.Tg
-        h = 0.05 * 0.5 * (Tg[:-1] + Tg[1:])[fs]
+        h = self.hrel * 0.5 * (Tg[:-1] + Tg[1:])[fs]
         u0 = Us[fs]
         ua, ub = u0 - h, u0 + h
         ra, sc = resid(ua); rb, _ = resid(ub)
@@ -375,14 +377,22 @@ class FaceField:
             bad_a, bad_b = ra > 0, rb < 0
             if not (bad_a.any() or bad_b.any()):
                 break
-            step = h * 2.0**it
-            ua = np.where(bad_a, ua - step, ua); ub = np.where(bad_b, ub + step, ub)
-            ra, _ = resid(ua); rb, _ = resid(ub)
+            step = h * 4.0**(it + 1)
+            if bad_a.any():                                       # re-evaluate only the side that failed;
+                ub = np.where(bad_a, ua, ub); rb = np.where(bad_a, ra, rb)    # the failed end becomes the other end
+                ua = np.where(bad_a, ua - step, ua)
+                ra_n, _ = resid(ua); ra = np.where(bad_a, ra_n, ra)
+            if bad_b.any():
+                ua = np.where(bad_b, ub, ua); ra = np.where(bad_b, rb, ra)
+                ub = np.where(bad_b, ub + step, ub)
+                rb_n, _ = resid(ub); rb = np.where(bad_b, rb_n, rb)
         else:
             raise RuntimeError('E|| bracket failed')
         fa, fb, side = ra.copy(), rb.copy(), np.zeros(nf)
         for self.iters in range(maxit):                           # Illinois (safeguarded false position)
-            done = (np.minimum(-ra, rb) <= tol * sc) | (ub - ua <= 1e-15 * (np.abs(ua) + np.abs(ub) + h))
+            # the final blend of the two bracket solutions makes the face flux = target exactly whatever
+            # the width; the width only sets how well U itself is known (cf. Collisions._root_warm)
+            done = (np.minimum(-ra, rb) <= tol * sc) | (ub - ua <= np.maximum(1e-15 * (np.abs(ua) + np.abs(ub) + h), self.utol * h / self.hrel))
             if done.all():
                 break
             uc = np.where(fb != fa, ub - fb * (ub - ua) / np.where(fb != fa, fb - fa, 1.0), 0.5 * (ua + ub))

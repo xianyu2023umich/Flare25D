@@ -430,6 +430,47 @@ class Collisions:
         self._root_res = float(np.max(np.abs((1 - lam) * ra + lam * rb)))   # residual of the combination
         return Fn, (1 - lam) * Ta + lam * Tb
 
+    def _root2d(self, solve, o, ni, Tee0, Ti0, W0, rel=2e-5, wtol=2e-4, maxit=6):
+        """Both roots of step_implicit_b (T_ee: e-e conserves W_e; T*: e-i partner temperature) at once.
+        Both residuals are LINEAR in the solution (F_new, the e-i energy moved, T*), so the combination
+        sum_k lam_k (solution at operator point k) of three nearby solutions with sum lam = 1 has residuals
+        sum_k lam_k r_k; lam from a 3x3 solve per cell zeroes both exactly (energy exact, as the nested
+        roots' convex combination). The operator point is then known to the distance from the base
+        point; accept when that is < wtol (relative, as _root_warm), else re-centre there and repeat.
+        3 linear solves per cell per step in a steady state (the nested roots need ~13).
+        Returns (F_new, T_ee, T*) or None (no convergence / sign problem: the caller uses the nested roots)."""
+        g = self.g
+        Tee, Ts = Tee0.copy(), Ti0.copy()
+        for _ in range(maxit):
+            pts = ((Tee, Ts), (Tee * (1 + rel), Ts), (Tee, Ts * (1 + rel)))
+            R, Fs = [], []
+            for Te_k, Ts_k in pts:
+                self._ei_coef(o, ni, Ts_k)
+                Fn, dei = solve(Te_k)
+                dW = np.einsum('ikj,k->i', Fn, g.eps) - W0
+                R.append(((dW - dei) / W0, (Ts_k - (Ti0 - dW / (1.5 * ni))) / Ti0))
+                Fs.append(Fn)
+            A = np.stack([np.stack([R[k][0] for k in range(3)], -1),
+                          np.stack([R[k][1] for k in range(3)], -1),
+                          np.ones((len(Tee), 3))], 1)                          # (ns, 3, 3)
+            b = np.zeros((len(Tee), 3, 1)); b[:, 2] = 1.0
+            lam = np.linalg.solve(A, b)[..., 0]                                 # (ns, 3)
+            Tc = sum(lam[:, k] * pts[k][0] for k in range(3))
+            Sc = sum(lam[:, k] * pts[k][1] for k in range(3))
+            dist = max(np.max(np.abs(Tc / Tee - 1)), np.max(np.abs(Sc / Ts - 1)))
+            if dist < wtol:
+                Fn = sum(lam[:, k, None, None] * Fs[k] for k in range(3))
+                if Fn.min() < 0 and min(F.min() for F in Fs) >= 0:
+                    return None
+                self.ee_resid = float(np.max(np.abs(sum(lam[:, k] * R[k][0] for k in range(3)))))
+                self._root_res = self.ee_resid
+                self._Tee = Tc
+                self._Tratio = Tc / o['Tnu']
+                self.root2d_its = getattr(self, 'root2d_its', 0) + 1
+                return Fn, Tc, Sc
+            Tee, Ts = Tc, Sc
+        return None
+
     # ---------- electron-ion energy exchange, batched: F[i, k, j], eps_i[i] (erg/cm^3) ----------
     def ei_Dhat(self, ni):
         """Face coefficient per unit T for e-i exchange: (m_e/m_p) nu_D^ei(p) gamma / (m_e c^2)."""
@@ -976,6 +1017,11 @@ class Collisions:
             self._Tee = Tee
             dW = np.einsum('ikj,k->i', Fn, g.eps) - W0
             return (Ts - (Ti0 - dW / (1.5 * ni))) / Ti0, Fn
+
+        if getattr(self, 'root2d', True):
+            out = self._root2d(solve, o, ni, Tg, Ti0, W0)
+            if out is not None:
+                return out
 
         # e-i exchange is slow (m/M): T* stays close to T_i0
         Fn, Ts = self._root_warm(outer, Ti0, 1e-14, rel=1e-5, maxit=maxit)

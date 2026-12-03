@@ -81,7 +81,7 @@ Interpretation: "Ampère given" is not an extra assumption. It is the end state 
 | Evolved (conservative) | Evolved (partition, non-conservative) | Derived each step |
 |---|---|---|
 | ρ, ρu, total energy ℰ | ion anisotropy variable | J = (c/4π)∇×B |
-| A_z, B_z | electron f (tier 2), or p∥e, p⊥e, q∥, q⊥ (tier 1) | E∥ (per cell), φ (global cleaning), ion thermal energy by subtraction |
+| A_z, B_z | electron f (tier 2), or p∥e, p⊥e, q∥, q⊥ (tier 1) | E∥ (per face: a potential step, both tiers), φ (global cleaning), ion thermal energy by subtraction |
 
 ### Equations
 ```
@@ -208,7 +208,7 @@ Tier-1 equations are **exact moments of the tier-2 kinetic equation** (§3b), so
 |---|---|
 | n_e | **evolved**, conservative. Face flux = ion number flux − J_face/e (+ φ correction). Stays = n_i to round-off in the tier-1 interior |
 | Γ∥ (electron parallel flux rel. to plasma) | = −J∥/e, from the face current J_face (exactly divergence-free from nodal B_z) |
-| E∥ | the current-constraint multiplier, in its m_e → 0 (Ohm's law) form |
+| E∥ | the current-constraint multiplier, in its m_e → 0 (Ohm's law) form. **On faces** (a potential step U_f, as in tier 2; decided 2026-12-03) |
 | **W_e** | evolved, conservative (the energy partition in ℰ) |
 | **χ_e = ln(P⊥ρ²/(P∥B³))** | evolved partition variable, conservative advection form ρχ_e (decided, §3d) |
 | **q∥, q⊥** | evolved heat fluxes |
@@ -241,7 +241,7 @@ J_e∥ = −eΓ∥. Checks: q = 0 and no collisions gives CGL. In the q equation
 | e–e isotropization | relax R = P⊥/P∥ toward 1 at fixed W (ΔP⊥ = −½ΔP∥), then reset χ | W |
 | firehose/mirror limiter | same form, ν_inst active beyond thresholds | W |
 | e–i exchange Q_ei | into W; −Q_ei to ions | total (ions by subtraction) |
-| friction R∥ (+ thermal force) | in Ohm's law, so in E∥ | appears as E∥J_e∥ (field → electrons, exact) |
+| friction R∥ (+ thermal force) | in Ohm's law, so in E∥. **q∥ form** (decided 2026-12-03): R∥ = (m/τ_e)[c_Γ Γ∥ + c_Q Q/T], Q = energy flux (plasma frame); c_Γ, c_Q calibrated from tier 2's own operator (0D drive runs: −1.22, 0.221 on the standard grid ⇔ σ 1.94, β 0.703, κ 3.17, Onsager-consistent) | appears as E∥J_e∥ (field → electrons, exact) |
 | heat-flux relaxation C_q | −ν_q q + thermal-force coupling | — (q is a flux) |
 
 ### Conservation structure
@@ -259,6 +259,12 @@ f_G = f_biM · { 1 + (q∥/(6P∥c∥)) [ (v∥/c∥)³ − 3(v∥/c∥) ] + (q�
 - Odd corrections, so the even fourth moments are the bi-Maxwellian values: **r∥∥ = 3P∥²/(mn), r∥⊥ = P∥P⊥/(mn), r⊥⊥ = 2P⊥²/(mn).**
 - **The same f_G is the tier-1 → 2 reconstruction.** Linear in its coefficients, so the discrete moment match on the (p, ξ) grid is a small linear solve, plus a slight T adjustment so the discrete W is exact.
 - **Rationale:** tier 2 takes over before f is far from Maxwellian, so tier 1 only needs to be accurate near equilibrium. Maximum entropy's advantages (large q) are in the regime handed to tier 2, and it is ill-defined with only third moments (needs a quartic moment).
+
+### E∥ at faces and the interface face (decided 2026-12-03)
+- **Tier-1 interior face:** U_f = e(φ_R − φ_L) = [ (P∥R − P∥L) − R∥ Δs ] / n_f  (keV; B uniform; add the mirror term otherwise). The flux through the face is set directly (ion flux − J_face/e), so the current is exact by construction and U is passive. Field work U_f Γ_f, split half to each neighbour (the total is what pairs with B²/8π).
+- **Tier-2 | tier-1 interface face:** the tier-2 rule. Right-movers from the real f of the tier-2 cell, left-movers from f_G of the tier-1 cell; U is the root that makes the net electron flux equal the target. The tier-2 cell adds the incoming electrons bin by bin, the tier-1 cell adds the moments (n, W, χ, q∥, q⊥ fluxes) of the outgoing ones; the field work is booked once. Number, energy and current cross exactly.
+- Tier-1 Ohm's U at that face: only the root's first guess and a live health check (|U_kinetic − U_Ohm| large ⇒ tier 1 is not valid there).
+- Ohm-consistency check (`proto1d/ohm_check.py`, design_notes Test 29): in collisional plasma f_G and the interface face reproduce the kinetic U exactly; 1–2.5% where q̂ ≲ 0.05.
 
 ### Validity → tier switching
 Normalized heat flux q̂∥ = q∥/(P∥c∥), q̂⊥ = q⊥/(P⊥c∥). f_G goes negative at q̂ ~ a few tenths; hyperbolicity is lost around q̂ ~ 0.5–1 (to be checked); realizability (r ≥ q²/P + P²) fails at q̂ ≈ 1.4.

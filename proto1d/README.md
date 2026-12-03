@@ -23,11 +23,13 @@ Python/NumPy, used to settle algorithms before writing the 2D Fortran code. Run 
 | `test_momentum.py` | Test 20 (`python test_momentum.py [ncells]`): momentum-conserving e-e collisions, conductivity vs Spitzer |
 | `test_conduction.py` | Test 22 (`python test_conduction.py klam [ns] [outdir]`, env `DTDIV`, `TMAX`, `NXI`, `DLNP`, `LORENTZ`): heat flux and zero-current field vs Spitzer–Härm, collisional → nonlocal |
 | `test_spitzer0d.py` | Test 23: the Spitzer problem in one cell — σ, thermal force β, κ of the collision operator alone |
-| `Collisions.step_implicit_b` | Test 24: energy + pitch + momentum return in one implicit solve per cell (`COLL=implicit` in `test_conduction.py`; second table of `test_spitzer0d.py`) |
+| `Collisions.step_implicit_b` | Test 24: energy + pitch + momentum return in one implicit solve per cell; with e-i exchange the two roots (T_ee, T*) are found together by `_root2d` (2026-12-03 speed-up; `col.root2d = False` restores the nested roots) (`COLL=implicit` in `test_conduction.py`; second table of `test_spitzer0d.py`) |
 | `Coupled.legacy()` | Test 27: the defaults are now `coll='implicit'`, `ei=True`, `face_lean=True`, `mshape='kernel'`; `legacy()` (env `LEGACY=1` in the tests) restores split e-e collisions, no ions, ν_D face lean, nus shape. Regression: `out/defaults/run_all.sh` |
 | `Collisions(mshape='kernel')` | Test 26 (default since Test 27): exact linearised field-particle e-e term (Rosenbluth potentials as running integrals I₃, I₅, J₀), solved by GMRES on the physical operator, preconditioned by the augmented banded LU (Test 28: the banded system alone is ill-conditioned on finer speed grids); κ 3.144, β 0.702 in 0D (`MSHAPE=kernel` in `test_conduction.py`) |
 | `test_thick_target.py` | Test 28 (`python test_thick_target.py [outdir] [tend]`, env `SCATTER`, `LEGACY`, `NS`, `NXI`, `DLNP`, `DELTA`, `TB`): beam in a stratified loop vs Brown's thick target (electrons and HXR) and the cold-target stopping depth; runs `out/thick_run.sh` |
 | `plot_thick_target.py` | Figure for Test 28 → `out/thick_target.png` |
+| `ohm_capture.py` | Test 29 step 1: reruns Test 21 (`t21`, env `N0`, `SNAPS`, `TEND`) or Test 19 (`t19 <outdir> 1e10\|1e9`) unchanged and saves the face E∥ problems → `<outdir>/cap_*.pkl` |
+| `ohm_check.py` | Test 29 step 2 (`python ohm_check.py [capdir] [labels]`): re-solves each face problem with f → f_G (tier-1 reconstruction) and compares with the tier-1 Ohm's law (q-form and ∇T form, coefficients calibrated on the run's grid) |
 | `plot_conduction.py` | Figure for Tests 22–23 → `out/conduction.png` |
 | `diag_beam_swing.py` (+ `test_beam_face_setup.py`) | Test 19 diagnostic: E∥ at every face every step, n0 = 1e9 → `out/beam_swing.npz` |
 | `test_beam_face.py` | Test 19 (`python test_beam_face.py [outdir]`): beam + return current with the face potential steps, open ends |
@@ -618,6 +620,31 @@ The split steps (`energy_step_b`, `pitch_step_b`) still use the nus shape, since
 - **Fix:** GMRES in speed space on the physical operator (I − dt(E + P + R)), applied matrix-free with the running integrals as cumulative sums, right-preconditioned by the augmented band LU (factored once, `dgbtrf`/`dgbtrs`). Standard grid: 1 iteration, results identical. Fine grids in dense plasma: 2–4 iterations, stable. Conservation does not depend on the solve (flux form, T root, rank-one momentum fix). Regression after the fix (`out/defaults/gmres/`): 0D σ 1.952, β 0.702, κ 3.144 at dt = 0.5–50 τ; Test 12 identical; conduction k λ = 10⁻² q/q_SH 0.9816, E/E_Br 0.9914; Test 19 n0 = 10¹⁰ σ 1.00 × Spitzer, Ohm 0.949, beam flux 1.001 — all as before. Tests 11 and 21 not rerun (standard grid, where the solve is unchanged to 10⁻¹³).
 - (A first guess, a stale cached Ruiz scaling, was tested and ruled out: the failure was identical with a recompute check.)
 
+## Test 29: Ohm consistency for the tier-1/tier-2 interface (`ohm_capture.py`, `ohm_check.py`, `out/ohm/`) — the interface rule passes
+
+Question: at a face between a tier-2 cell (full f) and a tier-1 cell (6 moments), is E∥ right if the tier-1 side's electrons come from the Grad reconstruction f_G, and how far is the tier-1 Ohm's law from the kinetic E∥? Method: save the face E∥ problems of real runs, re-solve them with f replaced by f_G in every cell ("all f_G") or in every other cell (every face an interface face), and evaluate the tier-1 Ohm's law U = [ΔP∥ − R∥Δs]/n at each face. R∥ in the q-form R = (m/τ)[c_Γ Γ + c_Q Q/T] (the decided form) and the ∇T form, with c_Γ, c_Q from 0D drive runs of the same grid's operator (standard grid: σ 1.943, β 0.703, κ 3.172; c_Γ −1.224, c_Q 0.221, Onsager-consistent). Re-solving with the real f reproduces the run's U to 10⁻¹⁴.
+
+Errors in U, relative to max|U| of the run (or to the local value where stated):
+
+| case | all f_G | interface faces | Ohm q-form | Ohm ∇T form |
+|---|---|---|---|---|
+| Test 19, n0 = 10¹⁰, interior | 0.5% | 0.8% | 2.7% (mean 0.975) | 1.7% |
+| Test 19, n0 = 10⁹, interior | 0.4% | 2.5% | 2.9% (mean 0.975) | 0.8% |
+| Test 19, end faces (open boundaries) | — | — | 8% / 19% | — |
+| hot spot n = 10¹¹ (collisional), q̂ < 0.002 | exact | exact | — | — |
+| hot spot n = 10¹¹, front foot q̂ ≈ 0.01 (local U) | 0.3% | 3% | R ×1.8–2.0 | R ×0.86–0.97 |
+| hot spot n = 10¹¹, steep front q̂ 0.04–0.06 (local U) | 1–6% | 2–7% | R ×0.6–1.6 | R ×0.8–1.1 |
+| Test 21 (n = 10¹⁰, non-local), t = 0.25 s, q̂ < 0.05 | ≤ 1.2% | ≤ 6.6% | ≤ 11% | ≤ 4% |
+| Test 21, far-field preheat (q̂ 0.001–0.01) | — | U off by ~100% of its (tiny) local value | R ×6 | R ×0.1 |
+
+- **The interface rule is sound:** where the plasma is local, f_G stands in for the tier-1 side and the kinetic root gives the right E∥ (exact in collisional plasma, 1–2.5% at q̂ ≲ 0.05).
+- **Return current:** tier-1 Ohm's law is 2.5% low at both densities: the beam's drag on the thermal electrons is not in tier 1 (in the design the beam is tier 2).
+- **Thermal force at a conduction front:** fed the kinetic q, the q-form overshoots ×2 at the cold foot (q there is preheat by fast, non-local electrons; the thermal force comes from slower electrons and follows ∇T). Tier 1's own q cannot carry preheat, so the fair test of the q-form is tier 1 against itself (Stage 1). Kept.
+- **Switching:** preheat has small q̂ but a tail tier 1 cannot hold; the trigger needs a tail measure, not only q̂.
+- Short collisional case: `N0=1e11 SNAPS=0.02,0.03,0.04 TEND=0.04 python ohm_capture.py t21 out/ohm/n11` (~2 min), then `python ohm_check.py out/ohm/n11`.
+
+**Speed-up (same day).** `Collisions._root2d`: the e-e (T_ee) and e-i (T*) roots together — both residuals are linear in the solution, so three solves near the warm start and an exact 3-point combination zero both (7 instead of 13.5 solves per cell per step in a transient). Face E∥ root: bracket widened ×4 and only on the failing side. Test 21: 2.68 → 1.84 s/step; equal to the previous code to 5×10⁻⁵ in E∥ after 79 steps, energy exact. (Test 21 differs from the saved `out/defaults` run by 0.66% in E∥ at 0.05 s; that predates the speed-up: Test 21 was not rerun after the GMRES change of Test 28.)
+
 ## Lessons so far (1D tests + shock tests)
 1. **Exact conservation with implicit operators:** solve implicitly, then re-apply the result as a flux divergence → telescoping, round-off number conservation. Exact energy for self-collisions via a scalar root-find on the operator temperature.
 2. **Exponential fitting (Scharfetter–Gummel) is essential in p:** in the tail Δε/T reaches 10²–10³ per cell. It gives an exact discrete Jüttner equilibrium, reduces to upwind drag in the tail, and never overflows.
@@ -658,3 +685,4 @@ The split steps (`energy_step_b`, `pitch_step_b`) still use the nus shape, since
 37. **A diagnostic that passed may have passed for the wrong reason.** Test 21's E∥ = −∇P/(en) to 1% looked like a precise check, but it held because the coupled code had no ions. Adding the real physics broke the identity by exactly the Braginskii thermal force.
 38. **Check the absolute level, not only the shape.** The thick-target HXR had the right spectral index on every grid while its normalization was 25% high: a first-order upwind error in energy shows up as a shift of the electrons by half a bin, which a log-log slope does not see. Converge in the grid that the error lives in (energy here, not space).
 39. **A backward-stable solve of a badly conditioned system can be silently wrong.** The augmented banded kernel solve had a residual of 10⁻¹⁷ and an answer wrong by 100% on finer grids. Auxiliary unknowns that span many decades and nearly cancel make a well-posed problem (cond 10⁷) numerically singular (cond 10³³). Check against an independent solver, and iterate on the physical operator with the fast solve as a preconditioner.
+40. **A small normalized heat flux does not mean a local plasma.** Ahead of a conduction front and far from a hot spot q̂ is 0.001–0.01, yet the heat flux and E∥ there are set by fast electrons from elsewhere: closures that take q (or ∇T) as local are off by factors of 2–10. A tier-switching trigger has to look at the tail, not only at q̂.
